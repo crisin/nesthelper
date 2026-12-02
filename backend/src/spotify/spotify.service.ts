@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -469,16 +471,99 @@ export class SpotifyService {
   }
 
   async seek(userId: string, positionMs: number): Promise<void> {
-    // The next poll must see the new position, not a cached one.
+    if (!Number.isFinite(positionMs) || positionMs < 0) {
+      throw new BadRequestException(`Invalid positionMs: ${positionMs}`);
+    }
+    await this.playerCommand(
+      userId,
+      'PUT',
+      `seek?position_ms=${Math.round(positionMs)}`,
+    );
+  }
+
+  /**
+   * Resume playback — or, with a `spotifyId`, start that track (optionally at
+   * a position). Starting a track replaces what the player was doing.
+   */
+  async play(
+    userId: string,
+    opts: { spotifyId?: string; positionMs?: number } = {},
+  ): Promise<void> {
+    const body = opts.spotifyId
+      ? {
+          uris: [`spotify:track:${opts.spotifyId}`],
+          position_ms: Math.max(0, Math.round(opts.positionMs ?? 0)),
+        }
+      : undefined;
+    await this.playerCommand(userId, 'PUT', 'play', body);
+  }
+
+  async pause(userId: string): Promise<void> {
+    await this.playerCommand(userId, 'PUT', 'pause');
+  }
+
+  async skip(userId: string, direction: 'next' | 'previous'): Promise<void> {
+    await this.playerCommand(userId, 'POST', direction);
+  }
+
+  /**
+   * One call to Spotify's player API. Spotify's refusals become errors with a
+   * `code` the frontend can explain: these endpoints need Premium and a device
+   * that is currently active.
+   */
+  private async playerCommand(
+    userId: string,
+    method: 'PUT' | 'POST',
+    path: string,
+    body?: object,
+    retried = false,
+  ): Promise<void> {
+    // The next poll must see the new state, not a cached one.
     this.currentTrackCache.delete(userId);
     const accessToken = await this.getValidAccessToken(userId);
-    const res = await fetch(
-      `https://api.spotify.com/v1/me/player/seek?position_ms=${positionMs}`,
-      { method: 'PUT', headers: { Authorization: `Bearer ${accessToken}` } },
-    );
-    if (!res.ok && res.status !== 204) {
-      throw new Error('Spotify seek failed');
+    const res = await fetch(`https://api.spotify.com/v1/me/player/${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.ok) return;
+
+    if (res.status === 401 && !retried) {
+      this.invalidateAccessToken(userId);
+      return this.playerCommand(userId, method, path, body, true);
     }
+
+    const detail = (await res.json().catch(() => null)) as {
+      error?: { message?: string; reason?: string };
+    } | null;
+    const reason = detail?.error?.reason;
+    const message = detail?.error?.message ?? `Spotify answered ${res.status}`;
+
+    if (res.status === 404 || reason === 'NO_ACTIVE_DEVICE') {
+      throw new ConflictException({
+        message: 'No active Spotify device',
+        code: 'SPOTIFY_NO_ACTIVE_DEVICE',
+      });
+    }
+    if (res.status === 403) {
+      // Also what Spotify answers for "already playing"/"already paused".
+      throw new ForbiddenException({
+        message,
+        code:
+          reason === 'PREMIUM_REQUIRED'
+            ? 'SPOTIFY_PREMIUM_REQUIRED'
+            : 'SPOTIFY_PLAYER_REFUSED',
+      });
+    }
+    if (res.status === 429) {
+      throw rateLimited(Number(res.headers.get('retry-after')) || 5);
+    }
+    throw new ServiceUnavailableException(
+      `Spotify player ${path.split('?')[0]} failed: ${message}`,
+    );
   }
 
   // ── Play history ────────────────────────────────────────────────────────────

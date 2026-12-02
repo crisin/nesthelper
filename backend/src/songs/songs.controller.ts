@@ -19,6 +19,7 @@ import {
   UpsertAnnotationDto,
 } from '../line-annotations/line-annotations.service';
 import { SongNotesService } from '../song-notes/song-notes.service';
+import { VideoSearchService } from './video-search.service';
 
 type AuthedRequest = { user: { id: string } };
 
@@ -29,6 +30,7 @@ export class SongsController {
     private readonly service: SongsService,
     private readonly annotations: LineAnnotationsService,
     private readonly notes: SongNotesService,
+    private readonly videos: VideoSearchService,
   ) {}
 
   // ── Song CRUD ──────────────────────────────────────────────────────────────
@@ -58,6 +60,12 @@ export class SongsController {
   @Get(':spotifyId/insights')
   getInsights(@Param('spotifyId') spotifyId: string) {
     return this.service.getInsights(spotifyId);
+  }
+
+  /** GET /songs/:spotifyId/video/suggestions — YouTube candidates for the music video */
+  @Get(':spotifyId/video/suggestions')
+  getVideoSuggestions(@Param('spotifyId') spotifyId: string) {
+    return this.videos.suggest(spotifyId);
   }
 
   /** PATCH /songs/:spotifyId/video */

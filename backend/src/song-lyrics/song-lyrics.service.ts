@@ -6,6 +6,11 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LyricsFetchService } from '../lyrics-fetch/lyrics-fetch.service';
+import {
+  findOnLrclib,
+  type LrclibMatch,
+  type LrclibResult,
+} from '../lyrics-fetch/lrclib.util';
 
 const VERSIONS_TO_KEEP = 20;
 
@@ -108,7 +113,12 @@ export class SongLyricsService {
         savedBy: { some: { userId } },
         OR: [{ lyrics: { is: null } }, { lyrics: { is: { rawText: '' } } }],
       },
-      select: { spotifyId: true, title: true, artist: true },
+      select: {
+        spotifyId: true,
+        title: true,
+        artist: true,
+        durationMs: true,
+      },
       orderBy: { firstSeenAt: 'desc' },
       take: limit,
     });
@@ -122,30 +132,29 @@ export class SongLyricsService {
     let saved = 0;
 
     for (const song of songs) {
-      const hit = await this.fetchLrclibSearch(song.title, song.artist);
-      const synced = hit?.syncedLyrics ? parseLrc(hit.syncedLyrics) : null;
-      const rawText =
-        synced && synced.length > 0
-          ? synced.map((line) => line.text).join('\n')
-          : (hit?.plainLyrics ?? '');
+      const hit = await this.lookup(song);
 
-      if (rawText.trim()) {
-        await this.upsert(userId, song.spotifyId, rawText, undefined, 'lrclib');
+      if (hit) {
+        const stored = await this.upsert(
+          userId,
+          song.spotifyId,
+          hit.rawText,
+          undefined,
+          'lrclib',
+          undefined,
+          undefined,
+          hit.match,
+        );
+        // The batch used to drop the timestamps of synced hits.
+        await this.applyTimestamps(stored.id, hit);
         saved++;
-        results.push({
-          title: song.title,
-          artist: song.artist,
-          found: true,
-          synced: (synced?.length ?? 0) > 0,
-        });
-      } else {
-        results.push({
-          title: song.title,
-          artist: song.artist,
-          found: false,
-          synced: false,
-        });
       }
+      results.push({
+        title: song.title,
+        artist: song.artist,
+        found: !!hit,
+        synced: hit?.match.synced ?? false,
+      });
 
       // Be a good citizen of a free API.
       await new Promise((resolve) => setTimeout(resolve, 350));
@@ -163,7 +172,13 @@ export class SongLyricsService {
     source?: string,
     sections?: { label: string; startLine: number }[],
     singerMap?: { lineNumber: number; singer?: string | null }[],
+    lrclibMatch?: LrclibMatch,
   ): Promise<SongLyricsWithContent> {
+    // The match only describes text that came from LRCLib unchanged.
+    const matchData =
+      source === 'lrclib' && lrclibMatch
+        ? (lrclibMatch as unknown as Prisma.InputJsonObject)
+        : Prisma.DbNull;
     const song = await this.prisma.song.findUnique({
       where: { spotifyId },
       select: { id: true },
@@ -292,6 +307,7 @@ export class SongLyricsService {
             version: { increment: 1 },
             lastEditedBy: userId,
             lrclibSource: source === 'lrclib',
+            lrclibMatch: matchData,
           },
           include: LYRICS_INCLUDE,
         });
@@ -309,6 +325,7 @@ export class SongLyricsService {
         rawText,
         lastEditedBy: userId,
         lrclibSource: source === 'lrclib',
+        lrclibMatch: matchData,
         lines: {
           create: lineTexts.map((text, i) => ({
             lineNumber: i + 1,
@@ -402,77 +419,63 @@ export class SongLyricsService {
   async lrclibPreview(spotifyId: string): Promise<LrclibPreviewResult | null> {
     const song = await this.prisma.song.findUnique({
       where: { spotifyId },
-      select: { title: true, artist: true },
+      select: { title: true, artist: true, durationMs: true },
     });
     if (!song) throw new NotFoundException('Song not found');
 
-    const hit = await this.fetchLrclibSearch(song.title, song.artist);
+    const hit = await this.lookup(song);
     if (!hit) return null;
 
-    const synced = hit.syncedLyrics ? parseLrc(hit.syncedLyrics) : null;
-
-    let lines: LrclibPreviewLine[];
-    if (synced && synced.length > 0) {
-      lines = synced.map((l) => ({ text: l.text, timestampMs: l.timestampMs }));
-    } else if (hit.plainLyrics) {
-      lines = hit.plainLyrics.split('\n').map((text) => ({ text }));
-    } else {
-      return null;
-    }
-
     return {
-      trackName: hit.trackName,
-      artistName: hit.artistName,
-      albumName: hit.albumName,
-      isSynced: synced != null && synced.length > 0,
-      lines,
+      trackName: hit.match.trackName,
+      artistName: hit.match.artistName,
+      albumName: hit.match.albumName,
+      isSynced: hit.match.synced,
+      lines: hit.lines,
+      match: hit.match,
     };
   }
 
-  private async fetchLrclibSearch(
-    track: string,
-    artist: string,
-  ): Promise<LrclibApiResponse | null> {
+  /** LRCLib lookup that treats an unreachable LRCLib like "nothing found". */
+  private async lookup(song: {
+    title: string;
+    artist: string;
+    durationMs: number | null;
+  }): Promise<LrclibResult | null> {
     try {
-      const params = new URLSearchParams({
-        track_name: track,
-        artist_name: artist,
-      });
-      const res = await fetch(`https://lrclib.net/api/search?${params}`, {
-        signal: AbortSignal.timeout(10_000),
-        headers: { 'Lrclib-Client': 'lyrics-helper/1.0 (self-hosted)' },
-      });
-      if (!res.ok) return null;
-      const results = (await res.json()) as LrclibApiResponse[];
-      return results[0] ?? null;
+      return await findOnLrclib(
+        song.title,
+        song.artist,
+        song.durationMs ?? undefined,
+      );
     } catch {
       return null;
     }
   }
-}
 
-// ── LRCLib types ──────────────────────────────────────────────────────────────
-
-interface LrclibApiResponse {
-  trackName: string;
-  artistName: string;
-  albumName: string;
-  duration: number;
-  plainLyrics: string | null;
-  syncedLyrics: string | null;
-}
-
-function parseLrc(lrc: string): { text: string; timestampMs: number }[] {
-  const result: { text: string; timestampMs: number }[] = [];
-  for (const line of lrc.split('\n')) {
-    const match = /^\[(\d{1,2}):(\d{2}\.\d+)\](.*)$/.exec(line.trim());
-    if (!match) continue;
-    const min = parseInt(match[1], 10);
-    const sec = parseFloat(match[2]);
-    const text = match[3].trim();
-    result.push({ text, timestampMs: Math.round((min * 60 + sec) * 1000) });
+  /** Writes a synced hit's timestamps onto freshly saved lines (same order). */
+  private async applyTimestamps(
+    songLyricsId: string,
+    hit: LrclibResult,
+  ): Promise<void> {
+    if (!hit.match.synced) return;
+    const lines = await this.prisma.lyricsLine.findMany({
+      where: { songLyricsId },
+      orderBy: { lineNumber: 'asc' },
+      select: { id: true },
+    });
+    await this.prisma.$transaction(
+      lines
+        .map((line, i) => ({ id: line.id, ts: hit.lines[i]?.timestampMs }))
+        .filter((l): l is { id: string; ts: number } => l.ts != null)
+        .map((l) =>
+          this.prisma.lyricsLine.update({
+            where: { id: l.id },
+            data: { timestampMs: l.ts },
+          }),
+        ),
+    );
   }
-  return result;
 }
 
 export interface LrclibPreviewLine {
@@ -486,6 +489,7 @@ export interface LrclibPreviewResult {
   albumName: string;
   isSynced: boolean;
   lines: LrclibPreviewLine[];
+  match: LrclibMatch;
 }
 
 // ── Line merge helpers ────────────────────────────────────────────────────────

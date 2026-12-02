@@ -10,37 +10,13 @@ import { Queue } from 'bullmq';
 import { LyricsFetchStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LYRICS_FETCH_QUEUE, LyricsFetchJobData } from './lyrics-fetch.queue';
+import { findOnLrclib } from './lrclib.util';
 
 /** A FETCHING song untouched for this long is assumed lost and restarted. */
 const STALE_FETCH_MS = 10 * 60_000;
 /** After Redis fails, skip it for this long instead of paying the error per song. */
 const QUEUE_BACKOFF_MS = 60_000;
 const QUEUE_ADD_TIMEOUT_MS = 3_000;
-
-interface LrclibResponse {
-  id: number;
-  trackName: string;
-  artistName: string;
-  albumName: string;
-  duration: number;
-  instrumental: boolean;
-  plainLyrics: string | null;
-  syncedLyrics: string | null;
-}
-
-/** Parse LRC format: [mm:ss.xx]text → timestamped lines */
-function parseLrc(lrc: string): { text: string; timestampMs: number }[] {
-  const result: { text: string; timestampMs: number }[] = [];
-  for (const line of lrc.split('\n')) {
-    const match = /^\[(\d{1,2}):(\d{2}\.\d+)\](.*)$/.exec(line.trim());
-    if (!match) continue;
-    const min = parseInt(match[1], 10);
-    const sec = parseFloat(match[2]);
-    const text = match[3].trim();
-    result.push({ text, timestampMs: Math.round((min * 60 + sec) * 1000) });
-  }
-  return result;
-}
 
 export type LyricsFetchOutcome = 'queued' | 'inline' | 'skipped';
 
@@ -169,7 +145,7 @@ export class LyricsFetchService implements OnApplicationBootstrap {
     );
 
     try {
-      const result = await this.fetchFromLrclib(track, artist, durationMs);
+      const result = await findOnLrclib(track, artist, durationMs);
 
       if (!result) {
         this.logger.warn(`No lyrics found for "${track}" by "${artist}"`);
@@ -177,7 +153,7 @@ export class LyricsFetchService implements OnApplicationBootstrap {
         return;
       }
 
-      const { rawText, lines } = result;
+      const { rawText, lines, match } = result;
 
       await this.prisma.$transaction(async (tx) => {
         const existing = await tx.songLyrics.findUnique({ where: { songId } });
@@ -191,6 +167,7 @@ export class LyricsFetchService implements OnApplicationBootstrap {
             data: {
               rawText,
               lrclibSource: true,
+              lrclibMatch: match as object,
               version: { increment: 1 },
               lines: {
                 create: lines.map((l, i) => ({
@@ -207,6 +184,7 @@ export class LyricsFetchService implements OnApplicationBootstrap {
               songId,
               rawText,
               lrclibSource: true,
+              lrclibMatch: match as object,
               lines: {
                 create: lines.map((l, i) => ({
                   lineNumber: i + 1,
@@ -224,9 +202,8 @@ export class LyricsFetchService implements OnApplicationBootstrap {
         });
       });
 
-      const synced = lines.some((l) => l.timestampMs != null);
       this.logger.log(
-        `Stored lyrics for ${spotifyId} (${lines.length} lines, synced=${synced})`,
+        `Stored lyrics for ${spotifyId} from LRCLib "${match.trackName}" by "${match.artistName}" (${lines.length} lines, synced=${match.synced})`,
       );
     } catch (err) {
       this.logger.error(
@@ -245,81 +222,6 @@ export class LyricsFetchService implements OnApplicationBootstrap {
       where: { id: songId },
       data: { fetchStatus: status },
     });
-  }
-
-  private async fetchFromLrclib(
-    track: string,
-    artist: string,
-    durationMs?: number,
-  ): Promise<{
-    rawText: string;
-    lines: { text: string; timestampMs?: number }[];
-  } | null> {
-    try {
-      // Try exact match first (with duration if available), fall back to search
-      const hit = durationMs
-        ? await this.lrclibGet(track, artist, durationMs)
-        : await this.lrclibSearch(track, artist);
-
-      if (!hit) return null;
-
-      // Prefer synced lyrics when available
-      if (hit.syncedLyrics) {
-        const parsed = parseLrc(hit.syncedLyrics);
-        if (parsed.length > 0) {
-          return {
-            rawText: parsed.map((l) => l.text).join('\n'),
-            lines: parsed,
-          };
-        }
-      }
-
-      if (hit.plainLyrics) {
-        const lines = hit.plainLyrics.split('\n').map((text) => ({ text }));
-        return { rawText: hit.plainLyrics, lines };
-      }
-
-      return null;
-    } catch (err) {
-      this.logger.warn(`LRCLib fetch error: ${(err as Error).message}`);
-      return null;
-    }
-  }
-
-  private async lrclibGet(
-    track: string,
-    artist: string,
-    durationMs: number,
-  ): Promise<LrclibResponse | null> {
-    const params = new URLSearchParams({
-      track_name: track,
-      artist_name: artist,
-      duration: String(Math.round(durationMs / 1000)),
-    });
-    const res = await fetch(`https://lrclib.net/api/get?${params}`, {
-      signal: AbortSignal.timeout(10_000),
-      headers: { 'Lrclib-Client': 'lyrics-helper/1.0 (self-hosted)' },
-    });
-    if (res.status === 404) return this.lrclibSearch(track, artist);
-    if (!res.ok) return null;
-    return (await res.json()) as LrclibResponse;
-  }
-
-  private async lrclibSearch(
-    track: string,
-    artist: string,
-  ): Promise<LrclibResponse | null> {
-    const params = new URLSearchParams({
-      track_name: track,
-      artist_name: artist,
-    });
-    const res = await fetch(`https://lrclib.net/api/search?${params}`, {
-      signal: AbortSignal.timeout(10_000),
-      headers: { 'Lrclib-Client': 'lyrics-helper/1.0 (self-hosted)' },
-    });
-    if (!res.ok) return null;
-    const results = (await res.json()) as LrclibResponse[];
-    return results[0] ?? null;
   }
 }
 

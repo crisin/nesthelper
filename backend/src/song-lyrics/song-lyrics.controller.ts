@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -17,13 +18,17 @@ import { UpdateSongLyricsDto } from './dto/update-song-lyrics.dto';
 import { UpdateTimestampsDto } from './dto/update-timestamps.dto';
 import { UpdateLyricsStatusDto } from './dto/update-lyrics-status.dto';
 import { SongLyricsService } from './song-lyrics.service';
+import { TranslationService } from './translation.service';
 
 type AuthedRequest = { user: { id: string } };
 
 @Controller('songs')
 @UseGuards(JwtAuthGuard)
 export class SongLyricsController {
-  constructor(private readonly service: SongLyricsService) {}
+  constructor(
+    private readonly service: SongLyricsService,
+    private readonly translations: TranslationService,
+  ) {}
 
   // Declared before the `:spotifyId` routes — Nest matches in declaration
   // order, and a literal segment must not be shadowed by a parameter.
@@ -52,6 +57,35 @@ export class SongLyricsController {
     return this.service.lrclibPreview(spotifyId);
   }
 
+  /** GET /songs/:spotifyId/lyrics/translation?lang=de — cached translation, if any */
+  @Get(':spotifyId/lyrics/translation')
+  async getTranslation(
+    @Param('spotifyId') spotifyId: string,
+    @Query('lang') lang = 'de',
+  ) {
+    return {
+      provider: this.translations.provider,
+      translation: await this.translations.get(spotifyId, lang),
+    };
+  }
+
+  /** POST /songs/:spotifyId/lyrics/translation — translate (or redo with `force`) */
+  @Post(':spotifyId/lyrics/translation')
+  @HttpCode(HttpStatus.OK)
+  async translate(
+    @Param('spotifyId') spotifyId: string,
+    @Body() body: { lang?: string; force?: boolean } = {},
+  ) {
+    return {
+      provider: this.translations.provider,
+      translation: await this.translations.create(
+        spotifyId,
+        typeof body?.lang === 'string' ? body.lang : 'de',
+        body?.force === true,
+      ),
+    };
+  }
+
   /** PUT /songs/:spotifyId/lyrics */
   @Put(':spotifyId/lyrics')
   upsert(
@@ -67,6 +101,7 @@ export class SongLyricsController {
       dto.source,
       dto.sections,
       dto.lines,
+      dto.lrclibMatch,
     );
   }
 

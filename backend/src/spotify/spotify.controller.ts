@@ -76,6 +76,49 @@ export class SpotifyController {
     return this.spotify.seek(req.user.id, parseInt(positionMs, 10));
   }
 
+  // ── Player controls (need Spotify Premium + an active device) ───────────────
+
+  /** POST /spotify/player/play — resume, or start `spotifyId` at `positionMs` */
+  @Post('player/play')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  play(
+    @Req() req: AuthedRequest,
+    @Body() body: { spotifyId?: string; positionMs?: number } = {},
+  ) {
+    const spotifyId =
+      typeof body?.spotifyId === 'string' &&
+      /^[A-Za-z0-9]{10,40}$/.test(body.spotifyId)
+        ? body.spotifyId
+        : undefined;
+    const positionMs =
+      typeof body?.positionMs === 'number' && Number.isFinite(body.positionMs)
+        ? body.positionMs
+        : undefined;
+    return this.spotify.play(req.user.id, { spotifyId, positionMs });
+  }
+
+  @Post('player/pause')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  pause(@Req() req: AuthedRequest) {
+    return this.spotify.pause(req.user.id);
+  }
+
+  @Post('player/next')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  next(@Req() req: AuthedRequest) {
+    return this.spotify.skip(req.user.id, 'next');
+  }
+
+  @Post('player/previous')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  previous(@Req() req: AuthedRequest) {
+    return this.spotify.skip(req.user.id, 'previous');
+  }
+
   // ── Library browsing ────────────────────────────────────────────────────────
 
   /** GET /spotify/library/tracks?offset=0&limit=50 */

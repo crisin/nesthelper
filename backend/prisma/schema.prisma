@@ -148,6 +148,8 @@ model SongLyrics {
   version      Int          @default(1)
   lastEditedBy String?
   lrclibSource Boolean      @default(false)
+  /// What LRCLib entry the text came from (LrclibMatch) — null for typed or pasted lyrics.
+  lrclibMatch  Json?
   status       LyricsStatus @default(DRAFT)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
@@ -156,6 +158,28 @@ model SongLyrics {
   lines    LyricsLine[]
   versions LyricsVersion[]
   sections LyricsSection[]
+  translations LyricsTranslation[]
+}
+
+/// A machine translation of one lyrics version, shared by everyone.
+model LyricsTranslation {
+  id           String   @id @default(cuid())
+  songLyricsId String
+  /// Target language, lower-case ISO 639-1 ("de", "en").
+  lang         String
+  /// Detected source language, when the provider reports one.
+  sourceLang   String?
+  /// SongLyrics.version this was made from — stale once the text moves on.
+  version      Int
+  provider     String
+  /// string[] — index i translates the line with lineNumber i + 1.
+  lines        Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  songLyrics SongLyrics @relation(fields: [songLyricsId], references: [id], onDelete: Cascade)
+
+  @@unique([songLyricsId, lang])
 }
 
 model LyricsSection {

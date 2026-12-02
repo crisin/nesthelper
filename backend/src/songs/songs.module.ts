@@ -5,11 +5,12 @@ import { LineAnnotationsModule } from '../line-annotations/line-annotations.modu
 import { SongNotesModule } from '../song-notes/song-notes.module';
 import { SongsController } from './songs.controller';
 import { SongsService } from './songs.service';
+import { VideoSearchService } from './video-search.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, LineAnnotationsModule, SongNotesModule],
   controllers: [SongsController],
-  providers: [SongsService],
+  providers: [SongsService, VideoSearchService],
   exports: [SongsService],
 })
 export class SongsModule {}

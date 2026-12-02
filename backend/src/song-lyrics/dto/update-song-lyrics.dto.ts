@@ -1,11 +1,13 @@
 import { Type } from 'class-transformer';
 import {
   IsInt,
+  IsObject,
   IsNumber,
   IsOptional,
   IsString,
   ValidateNested,
 } from 'class-validator';
+import type { LrclibMatch } from '../../lyrics-fetch/lrclib.util';
 
 export class SectionDto {
   @IsString()
@@ -38,4 +40,9 @@ export class UpdateSongLyricsDto {
   /** Lines with optional singer attribution — used to persist singer on lines during full save. */
   @IsOptional()
   lines?: { lineNumber: number; singer?: string | null }[];
+
+  /** The LRCLib entry the text was taken from — only kept with source 'lrclib'. */
+  @IsOptional()
+  @IsObject()
+  lrclibMatch?: LrclibMatch;
 }

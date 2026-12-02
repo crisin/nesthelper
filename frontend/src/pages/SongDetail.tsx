@@ -3,10 +3,10 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, ExternalLink, Trash2, StickyNote, Check,
-  ChevronDown, ChevronUp, Users2, Clapperboard, Play, Pencil, X,
+  ChevronDown, ChevronUp, Users2, Clapperboard, Play, Pencil, X, Search, Loader2,
 } from 'lucide-react'
 import api from '../services/api'
-import type { SavedLyric, SongNote, TrackInsights } from '../types'
+import type { SavedLyric, SongNote, TrackInsights, VideoSuggestions } from '../types'
 import { useAuthStore } from '../stores/authStore'
 import BottomSheet from '../components/BottomSheet'
 import TrackCover from '../components/TrackCover'
@@ -15,6 +15,8 @@ import LyricsEditor from '../components/LyricsEditor'
 import LyricsViewer from '../components/LyricsViewer'
 import { timeAgo } from '../lib/format'
 import { describeError } from '../lib/errors'
+import { usePlayer } from '../hooks/usePlayer'
+import { useSpotifyStatus } from '../hooks/useSpotifyStatus'
 
 // ─── Song notes section (public thread, own note editable) ───────────────────
 
@@ -169,7 +171,137 @@ function extractYoutubeId(url: string): string | null {
 
 interface YtMeta { title: string; author_name: string }
 
-function VideoSection({ spotifyId, videoUrl }: { spotifyId: string; videoUrl?: string | null }) {
+/**
+ * Music video candidates for a song without one. Loaded on demand — each
+ * search costs YouTube API quota. Without a key on the server it still offers
+ * the YouTube search in a new tab.
+ */
+function VideoSuggestionList({
+  spotifyId,
+  fallbackQuery,
+  onPick,
+  picking,
+}: {
+  spotifyId: string
+  fallbackQuery: string
+  onPick: (url: string) => void
+  picking: boolean
+}) {
+  const [open, setOpen] = useState(false)
+
+  const { data, isFetching, error } = useQuery<VideoSuggestions>({
+    queryKey: ['video-suggestions', spotifyId],
+    queryFn: () =>
+      api.get<VideoSuggestions>(`/songs/${spotifyId}/video/suggestions`).then((r) => r.data),
+    enabled: open,
+    staleTime: Infinity,
+    retry: false,
+  })
+
+  const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(data?.query ?? fallbackQuery)}`
+  const searchLink = (
+    <a
+      href={searchUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 text-xs text-foreground-subtle hover:text-accent transition-colors"
+    >
+      Auf YouTube suchen
+      <ExternalLink size={11} strokeWidth={1.75} />
+    </a>
+  )
+
+  if (!open) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <button
+          onClick={() => setOpen(true)}
+          className="inline-flex items-center gap-1.5 text-xs text-foreground-muted hover:text-accent transition-colors"
+        >
+          <Search size={12} strokeWidth={1.75} />
+          Vorschläge suchen
+        </button>
+        {searchLink}
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-2">
+      {isFetching && (
+        <p className="flex items-center gap-2 text-xs text-foreground-muted">
+          <Loader2 size={12} className="animate-spin" />
+          YouTube wird durchsucht…
+        </p>
+      )}
+
+      {!isFetching && data && data.results.length > 0 && (
+        <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {data.results.map((v) => (
+            <li key={v.videoId} className="rounded-xl overflow-hidden border border-edge bg-surface-raised">
+              <button
+                onClick={() => onPick(`https://www.youtube.com/watch?v=${v.videoId}`)}
+                disabled={picking}
+                title="Als Musikvideo verknüpfen"
+                className="block w-full text-left hover:bg-surface-overlay transition-colors disabled:opacity-50"
+              >
+                <img src={v.thumbnail} alt="" loading="lazy" className="w-full aspect-video object-cover" />
+                <div className="px-2.5 py-2">
+                  <p className="text-xs font-medium text-foreground leading-snug line-clamp-2">{v.title}</p>
+                  <p className="text-[11px] text-foreground-muted truncate mt-0.5">{v.channel}</p>
+                </div>
+              </button>
+              <a
+                href={`https://www.youtube.com/watch?v=${v.videoId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1 px-2.5 py-1.5 border-t border-edge text-[11px] text-foreground-subtle hover:text-accent transition-colors"
+              >
+                Ansehen
+                <ExternalLink size={10} strokeWidth={1.75} />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!isFetching && data && data.results.length === 0 && (
+        <p className="text-xs text-foreground-muted">
+          {!data.configured
+            ? 'Vorschläge direkt hier brauchen einen YouTube-API-Key auf dem Server (YOUTUBE_API_KEY). Bis dahin:'
+            : data.error
+              ? `Die YouTube-Suche hat nicht geantwortet (${data.error}).`
+              : 'Nichts Passendes gefunden.'}
+        </p>
+      )}
+      {error && (
+        <p className="text-[11px] text-red-600 dark:text-red-400 break-words">
+          {describeError(error, 'Vorschläge laden fehlgeschlagen')}
+        </p>
+      )}
+
+      {!isFetching && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {searchLink}
+          {data && data.results.length > 0 && (
+            <span className="text-[11px] text-foreground-subtle">Antippen verknüpft das Video mit dem Song.</span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function VideoSection({
+  spotifyId,
+  videoUrl,
+  searchQuery,
+}: {
+  spotifyId: string
+  videoUrl?: string | null
+  /** "Artist Title" — for the YouTube search link. */
+  searchQuery: string
+}) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -253,9 +385,15 @@ function VideoSection({ spotifyId, videoUrl }: { spotifyId: string; videoUrl?: s
         >
           <div className="flex items-center gap-2 text-foreground-subtle">
             <Clapperboard size={13} strokeWidth={1.5} />
-            <span className="text-xs">Musikvideo verknüpfen…</span>
+            <span className="text-xs">YouTube-Link einfügen…</span>
           </div>
         </button>
+        <VideoSuggestionList
+          spotifyId={spotifyId}
+          fallbackQuery={`${searchQuery} official video`}
+          onPick={(url) => save.mutate(url)}
+          picking={save.isPending}
+        />
       </div>
     )
   }
@@ -269,7 +407,7 @@ function VideoSection({ spotifyId, videoUrl }: { spotifyId: string; videoUrl?: s
         <div className="rounded-xl overflow-hidden border border-edge bg-surface-raised">
           <a href={videoLink} target="_blank" rel="noopener noreferrer" className="block relative group">
             <img src={thumbUrl} alt={ytMeta?.title ?? 'Music video'} className="w-full object-cover aspect-video" />
-            <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="absolute inset-0 flex items-center justify-center bg-black/20 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
               <div className="w-12 h-12 rounded-full bg-black/55 flex items-center justify-center">
                 <Play size={20} className="text-white translate-x-0.5" fill="white" strokeWidth={0} />
               </div>
@@ -437,6 +575,8 @@ export default function SongDetail() {
   const queryClient = useQueryClient()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [viewerOpen, setViewerOpen] = useState(false)
+  const player = usePlayer()
+  const spotifyConnected = !!useSpotifyStatus().data?.connected
 
   const { data: songs = [], isLoading } = useQuery<SavedLyric[]>({
     queryKey: ['saved-lyrics'],
@@ -545,13 +685,23 @@ export default function SongDetail() {
             <div className="min-w-0">
               <h1 className="text-lg font-semibold text-foreground leading-tight">{title}</h1>
               <p className="text-sm text-foreground-muted mt-0.5">{artistDisplay}</p>
-              <div className="flex items-center gap-3 mt-1.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5">
+                {/* Plays on whatever device Spotify is active on */}
+                {spotifyId && spotifyConnected && (
+                  <button
+                    onClick={() => void player.playFrom(spotifyId, 0)}
+                    className="inline-flex items-center gap-1 text-xs text-foreground-subtle hover:text-accent transition-colors"
+                  >
+                    <Play size={11} strokeWidth={1.75} fill="currentColor" />
+                    Abspielen
+                  </button>
+                )}
                 {spotifyId && (
                   <a
                     href={`spotify:track:${spotifyId}`}
                     className="inline-flex items-center gap-1 text-xs text-foreground-subtle hover:text-accent transition-colors"
                   >
-                    In Spotify abspielen
+                    In Spotify öffnen
                     <ExternalLink size={11} strokeWidth={1.75} />
                   </a>
                 )}
@@ -593,7 +743,13 @@ export default function SongDetail() {
       {spotifyId && <SongNotesSection spotifyId={spotifyId} />}
 
       {/* Music video */}
-      {spotifyId && <VideoSection spotifyId={spotifyId} videoUrl={s?.videoUrl} />}
+      {spotifyId && (
+        <VideoSection
+          spotifyId={spotifyId}
+          videoUrl={s?.videoUrl}
+          searchQuery={`${s?.artist ?? ''} ${title}`.trim()}
+        />
+      )}
 
       {/* Community insights */}
       {spotifyId && <CommunityInsightsPanel spotifyId={spotifyId} />}

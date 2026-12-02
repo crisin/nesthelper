@@ -12,7 +12,10 @@ import {
   VIEWER_THEMES,
   VIEWER_FONTS,
   VIEWER_SPACINGS,
+  VIEWER_FONT_MAX,
+  VIEWER_FONT_MIN,
 } from '../hooks/useViewerSettings'
+import type { TranslateLang } from '../hooks/useViewerSettings'
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -162,8 +165,8 @@ export default function ViewerSettingsPanel({
           <span className="text-[10px] font-semibold uppercase tracking-widest w-20 flex-shrink-0" style={labelStyle}>Größe</span>
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() => set('fontSize', Math.max(0.65, +(s.fontSize - 0.1).toFixed(2)))}
-              disabled={s.fontSize <= 0.65}
+              onClick={() => set('fontSize', Math.max(VIEWER_FONT_MIN, +(s.fontSize - 0.1).toFixed(2)))}
+              disabled={s.fontSize <= VIEWER_FONT_MIN}
               className="w-7 h-7 flex items-center justify-center rounded-lg text-xs font-bold disabled:opacity-25 transition-opacity hover:opacity-80"
               style={{ color: panelText }}
             >
@@ -177,8 +180,8 @@ export default function ViewerSettingsPanel({
               {Math.round(s.fontSize * 100)}%
             </button>
             <button
-              onClick={() => set('fontSize', Math.min(2.5, +(s.fontSize + 0.1).toFixed(2)))}
-              disabled={s.fontSize >= 2.5}
+              onClick={() => set('fontSize', Math.min(VIEWER_FONT_MAX, +(s.fontSize + (s.fontSize >= 2 ? 0.25 : 0.1)).toFixed(2)))}
+              disabled={s.fontSize >= VIEWER_FONT_MAX}
               className="w-7 h-7 flex items-center justify-center rounded-lg text-xs font-bold disabled:opacity-25 transition-opacity hover:opacity-80"
               style={{ color: panelText }}
             >
@@ -382,6 +385,23 @@ export default function ViewerSettingsPanel({
         )}
         {toggleRow({ label: 'Leuchten auf aktiver Zeile', value: s.activeGlow, onChange: (v) => set('activeGlow', v) })}
         {toggleRow({ label: 'Abschnitts-Labels anzeigen', value: s.showSections, onChange: (v) => set('showSections', v) })}
+        {toggleRow({ label: 'Ohne Timestamps mit dem Song mitscrollen', value: s.autoScroll, onChange: (v) => set('autoScroll', v) })}
+        {toggleRow({ label: 'Übersetzung unter den Zeilen', value: s.showTranslation, onChange: (v) => set('showTranslation', v) })}
+        <div className="flex items-center gap-4">
+          <span className="text-[10px] font-semibold uppercase tracking-widest w-20 flex-shrink-0" style={labelStyle}>Übersetzen</span>
+          <div className="flex flex-wrap gap-1.5">
+            {([['de', 'Deutsch'], ['en', 'Englisch']] as [TranslateLang, string][]).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => set('translateTo', key)}
+                className="px-2.5 py-1 rounded-lg text-xs font-medium transition-all border"
+                style={chipStyle(s.translateTo === key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     )
   }

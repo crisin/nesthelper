@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   X, SlidersHorizontal, Maximize2, Minimize2, Zap, Check,
-  SkipForward, ChevronLeft, ArrowUpRight,
+  SkipForward, ChevronLeft, ArrowUpRight, Languages, Play, Loader2, RotateCcw,
 } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import api from '../services/api'
@@ -12,6 +12,8 @@ import {
   computeViewerStyle,
   loadPanelWidth,
   savePanelWidth,
+  VIEWER_FONT_MAX,
+  VIEWER_FONT_MIN,
 } from '../hooks/useViewerSettings'
 import ViewerSettingsPanel from './ViewerSettingsPanel'
 import {
@@ -21,11 +23,39 @@ import {
   useProgressTick,
 } from '../hooks/useNowPlaying'
 import { formatMs } from '../lib/format'
+import { usePlayer } from '../hooks/usePlayer'
+import { useLyricsTranslation, LANG_LABELS } from '../hooks/useLyricsTranslation'
+import { useUserScrollPause, useWakeLock } from '../hooks/useFollowScroll'
+import { useSpotifyStatus } from '../hooks/useSpotifyStatus'
+import PlayerControls from './PlayerControls'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 // Module-level const — evaluated once at import (intentional, matches project convention)
 const isDesktop = typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches
+
+/**
+ * Lyrics without timestamps: where in the text the song probably is.
+ * Assumes an intro and an outro without singing and an even pace in between —
+ * rough, but enough to keep the right part of the text on screen.
+ */
+function lyricsWindow(durationMs: number) {
+  const lead = Math.min(15_000, durationMs * 0.1)
+  const tail = durationMs * 0.08
+  return { lead, span: Math.max(1, durationMs - lead - tail) }
+}
+
+/** Song position → fraction of the text (0–1). */
+function progressToFraction(progressMs: number, durationMs: number): number {
+  const { lead, span } = lyricsWindow(durationMs)
+  return Math.max(0, Math.min(1, (progressMs - lead) / span))
+}
+
+/** Fraction of the text → estimated song position. */
+function fractionToProgress(fraction: number, durationMs: number): number {
+  const { lead, span } = lyricsWindow(durationMs)
+  return lead + Math.max(0, Math.min(1, fraction)) * span
+}
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -177,6 +207,16 @@ export default function LyricsViewer({
   const [panelWidth,  setPanelWidth] = useState(panelWidthRef.current)
 
   const activeLineRef = useRef<HTMLDivElement | null>(null)
+  const syncLineRef   = useRef<HTMLDivElement | null>(null)
+  /** The scrolling area, and the lyrics block inside it. */
+  const scrollRef     = useRef<HTMLDivElement | null>(null)
+  const contentRef    = useRef<HTMLDivElement | null>(null)
+  const { isPaused: scrollPaused, resume: resumeFollow } = useUserScrollPause(scrollRef)
+
+  const player = usePlayer()
+  const spotifyConnected = !!useSpotifyStatus().data?.connected
+  // Reading along is minutes without touching the screen.
+  useWakeLock(true)
 
   // ── Queries ───────────────────────────────────────────────────────────────
 
@@ -225,11 +265,18 @@ export default function LyricsViewer({
   const isPlaying       = currentTrack?.is_playing ?? false
   useProgressTick(isMatchingTrack && isPlaying, 250)
   const progressMs      = interpolateProgress(currentTrack, dataUpdatedAt)
+  const songDuration    = isMatchingTrack ? (currentTrack?.item?.duration_ms ?? 0) : 0
 
   const lines        = useMemo(() => songLyrics?.lines    ?? [], [songLyrics])
   const sections     = useMemo(() => songLyrics?.sections ?? [], [songLyrics])
   const nonEmptyLines = lines.filter((l) => l.text.trim())
   const hasTimestamps = nonEmptyLines.some((l) => l.timestampMs != null)
+
+  const translation = useLyricsTranslation(
+    spotifyId,
+    s.showTranslation && !syncMode && nonEmptyLines.length > 0,
+    songLyrics?.version,
+  )
 
   /** Map lineNumber → section for fast lookup in render */
   const sectionByLine = useMemo(() => {
@@ -251,12 +298,54 @@ export default function LyricsViewer({
     return active.id
   }, [isMatchingTrack, hasTimestamps, progressMs, lines])
 
-  // Auto-scroll active line into view
+  // Auto-scroll active line into view — unless the user just scrolled away
+  // to read ahead; then it waits a few seconds before taking over again.
   useEffect(() => {
-    if (activeLineId && activeLineRef.current) {
+    if (activeLineId && activeLineRef.current && !scrollPaused()) {
       activeLineRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
-  }, [activeLineId])
+  }, [activeLineId, scrollPaused])
+
+  // Sync mode: keep the line to tap next in the middle. Tapping through a long
+  // text used to leave the current line somewhere below the fold.
+  useEffect(() => {
+    if (syncMode) syncLineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [syncMode, syncIndex])
+
+  // No timestamps: scroll along with the song position instead. Runs per
+  // animation frame off the interpolated position, so it glides.
+  const hasText = lines.length > 0 || !!(lyrics || songLyrics?.rawText)
+  const followUntimed =
+    s.autoScroll && isMatchingTrack && isPlaying && !hasTimestamps && !syncMode && hasText && songDuration > 0
+  useEffect(() => {
+    if (!followUntimed) return
+    let raf = 0
+    // Own float position: scrollTop itself is rounded to whole pixels.
+    let pos = scrollRef.current?.scrollTop ?? 0
+    const step = () => {
+      const el = scrollRef.current
+      const content = contentRef.current
+      if (el && content) {
+        const max = el.scrollHeight - el.clientHeight
+        if (scrollPaused() || Math.abs(el.scrollTop - pos) > 2) {
+          // The user (or a resize) moved it — carry on from where it is.
+          pos = el.scrollTop
+        }
+        if (max > 0 && !scrollPaused()) {
+          const fraction = progressToFraction(readProgressMs(queryClient), songDuration)
+          // The part being sung sits a bit above the middle.
+          const target = Math.max(0, Math.min(max,
+            content.offsetTop + fraction * content.offsetHeight - el.clientHeight * 0.4))
+          const diff = target - pos
+          pos = Math.abs(diff) < 0.5 ? target : pos + diff * 0.06
+          el.scrollTop = pos
+        }
+      }
+      raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [followUntimed, songDuration, queryClient, scrollPaused])
 
   // Lock body scroll
   useEffect(() => {
@@ -278,11 +367,17 @@ export default function LyricsViewer({
       }
       if ((e.key === 'f' || e.key === 'F') && !syncMode) setFullscreen((v) => !v)
       if (syncMode && e.key === ' ') { e.preventDefault(); handleSyncTap() }
+      if (!syncMode && isMatchingTrack) {
+        // On a focused button the browser already turns Space into a click.
+        if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); void player.toggle() }
+        if (e.key === 'ArrowLeft')  { e.preventDefault(); jumpLine(-1) }
+        if (e.key === 'ArrowRight') { e.preventDefault(); jumpLine(1) }
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncMode, syncIndex, pendingTs, fullscreen, showMobileSettings, spotifyId])
+  }, [syncMode, syncIndex, pendingTs, fullscreen, showMobileSettings, spotifyId, isMatchingTrack, activeLineId])
 
   // ── Resize handle (desktop) ───────────────────────────────────────────────
 
@@ -307,6 +402,38 @@ export default function LyricsViewer({
     document.addEventListener('mousemove', onMove)
     document.addEventListener('mouseup', onUp)
   }, [])
+
+  // ── Play from a line ──────────────────────────────────────────────────────
+
+  /**
+   * Where a line starts: its timestamp, or — in a text without any timestamps
+   * while this song is playing — an estimate from its place in the text.
+   */
+  function lineStartMs(line: { timestampMs?: number | null }, index: number): number | null {
+    if (line.timestampMs != null) return line.timestampMs
+    if (!hasTimestamps && songDuration > 0 && lines.length > 1) {
+      return fractionToProgress(index / (lines.length - 1), songDuration)
+    }
+    return null
+  }
+
+  function playFromLine(ms: number) {
+    if (!spotifyId) return
+    // Dragging across text to select it is not a tap on the line.
+    if (window.getSelection()?.toString()) return
+    resumeFollow()
+    void player.playFrom(spotifyId, ms)
+  }
+
+  /** Arrow keys: previous / next timestamped line. */
+  function jumpLine(direction: -1 | 1) {
+    const timed = lines.filter((l) => l.timestampMs != null && l.text.trim())
+    if (!timed.length || !spotifyId) return
+    const at = timed.findIndex((l) => l.id === activeLineId)
+    const target = timed[Math.max(0, Math.min(timed.length - 1, at + direction))]
+    resumeFollow()
+    void player.playFrom(spotifyId, target.timestampMs!)
+  }
 
   // ── Sync mode logic ───────────────────────────────────────────────────────
 
@@ -378,7 +505,6 @@ export default function LyricsViewer({
     : { background: effectiveBg || 'var(--color-surface)', borderColor }
 
   // Progress bar
-  const songDuration = currentTrack?.item?.duration_ms ?? 0
   const progressPct  = songDuration > 0 ? (progressMs / songDuration) * 100 : 0
 
   const syncDone = syncMode && syncIndex >= nonEmptyLines.length
@@ -483,8 +609,8 @@ export default function LyricsViewer({
                 }
               >
                 <button
-                  onClick={() => set('fontSize', Math.max(0.65, +(s.fontSize - 0.1).toFixed(2)))}
-                  disabled={s.fontSize <= 0.65}
+                  onClick={() => set('fontSize', Math.max(VIEWER_FONT_MIN, +(s.fontSize - 0.1).toFixed(2)))}
+                  disabled={s.fontSize <= VIEWER_FONT_MIN}
                   aria-label="Verkleinern"
                   className="w-7 h-7 flex items-center justify-center rounded-md text-xs font-bold disabled:opacity-25"
                   style={{ color: isOverlay ? '#fff' : 'inherit' }}
@@ -499,8 +625,8 @@ export default function LyricsViewer({
                   {Math.round(s.fontSize * 100)}%
                 </button>
                 <button
-                  onClick={() => set('fontSize', Math.min(2.5, +(s.fontSize + 0.1).toFixed(2)))}
-                  disabled={s.fontSize >= 2.5}
+                  onClick={() => set('fontSize', Math.min(VIEWER_FONT_MAX, +(s.fontSize + (s.fontSize >= 2 ? 0.25 : 0.1)).toFixed(2)))}
+                  disabled={s.fontSize >= VIEWER_FONT_MAX}
                   aria-label="Vergrößern"
                   className="w-7 h-7 flex items-center justify-center rounded-md text-xs font-bold disabled:opacity-25"
                   style={{ color: isOverlay ? '#fff' : 'inherit' }}
@@ -608,6 +734,34 @@ export default function LyricsViewer({
             </div>
           )}
 
+          {/* ── Translation status ── */}
+          {s.showTranslation && !syncMode && (translation.isLoading || translation.error || translation.sameLanguage) && (
+            <div
+              className="flex-shrink-0 px-4 py-2 border-b flex items-center gap-2 text-[11px]"
+              style={{ borderColor: isOverlay ? 'rgba(255,255,255,0.1)' : borderColor, opacity: 0.75 }}
+            >
+              {translation.isLoading ? (
+                <>
+                  <Loader2 size={11} className="animate-spin flex-shrink-0" />
+                  Übersetzung wird erstellt…
+                </>
+              ) : translation.error ? (
+                <>
+                  <span className="flex-1 min-w-0 break-words">{translation.error}</span>
+                  <button
+                    onClick={translation.retry}
+                    className="flex items-center gap-1 flex-shrink-0 underline underline-offset-2"
+                  >
+                    <RotateCcw size={10} strokeWidth={2} />
+                    Nochmal
+                  </button>
+                </>
+              ) : (
+                <>Der Text ist schon auf {LANG_LABELS[translation.lang] ?? translation.lang} — nichts zu übersetzen.</>
+              )}
+            </div>
+          )}
+
           {/* ── Sync mode banner ── */}
           {syncMode && !syncDone && (
             <div className="flex-shrink-0 px-4 py-2.5 border-b text-center" style={{ borderColor: isOverlay ? 'rgba(255,255,255,0.1)' : borderColor }}>
@@ -630,7 +784,7 @@ export default function LyricsViewer({
           )}
 
           {/* ── Main lyrics content ── */}
-          <div className="flex-1 overflow-auto">
+          <div ref={scrollRef} className="flex-1 overflow-auto">
             {syncMode ? (
               // ─── Sync mode: tap-through ───────────────────────────────
               <div className="px-6 py-6 space-y-1">
@@ -669,6 +823,7 @@ export default function LyricsViewer({
                     return (
                       <div
                         key={line.id}
+                        ref={isCurrent ? syncLineRef : null}
                         onClick={isCurrent ? handleSyncTap : undefined}
                         className={['rounded-lg px-3 py-2 transition-all', isCurrent ? 'cursor-pointer' : ''].join(' ')}
                         style={{
@@ -698,10 +853,11 @@ export default function LyricsViewer({
             ) : spotifyId && lines.length > 0 ? (
               // ─── Karaoke / structured mode ─────────────────────────────
               <div
+                ref={contentRef}
                 className="px-6 py-6 space-y-0.5"
                 style={{ textAlign: s.textAlign }}
               >
-                {lines.map((line) => {
+                {lines.map((line, lineIndex) => {
                   const isActive  = activeLineId === line.id
                   const isEmpty   = !line.text.trim()
                   const section   = sectionByLine.get(line.lineNumber)
@@ -723,6 +879,10 @@ export default function LyricsViewer({
                     ? { textShadow: '0 0 24px currentColor, 0 0 8px currentColor' }
                     : {}
 
+                  // Tap a line → the song plays from there.
+                  const startMs = lineStartMs(line, lineIndex)
+                  const translated = translation.lines?.[line.lineNumber - 1]
+
                   return (
                     <div key={line.id}>
                       {s.showSections && section && (
@@ -730,7 +890,14 @@ export default function LyricsViewer({
                       )}
                       <div
                         ref={isActive ? activeLineRef : null}
-                        className="rounded-lg px-2 -mx-2 py-0.5 transition-all duration-300"
+                        onClick={startMs != null ? () => playFromLine(startMs) : undefined}
+                        title={startMs != null
+                          ? `Ab hier abspielen (${line.timestampMs == null ? 'ca. ' : ''}${formatMs(startMs)})`
+                          : undefined}
+                        className={[
+                          'rounded-lg px-2 -mx-2 py-0.5 transition-all duration-300',
+                          startMs != null ? 'cursor-pointer hover:bg-current/5 active:bg-current/10' : '',
+                        ].join(' ')}
                         style={{
                           fontSize:     `${s.fontSize}rem`,
                           lineHeight,
@@ -741,6 +908,20 @@ export default function LyricsViewer({
                         }}
                       >
                         {line.text}
+                        {translated && (
+                          <div
+                            style={{
+                              fontSize:   '0.72em',
+                              lineHeight: 1.35,
+                              fontWeight: 400,
+                              opacity:    0.6,
+                              textShadow: 'none',
+                              paddingBottom: '0.35em',
+                            }}
+                          >
+                            {translated}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )
@@ -750,6 +931,7 @@ export default function LyricsViewer({
             ) : (
               // ─── Plain text (fallback / reading mode) ──────────────────
               <div
+                ref={contentRef}
                 className="px-6 py-6 sm:px-8 sm:py-8"
                 style={{ textAlign: s.textAlign }}
               >
@@ -777,6 +959,55 @@ export default function LyricsViewer({
               </div>
             )}
           </div>
+
+          {/* ── Player + translation bar ── */}
+          {!syncMode && spotifyId && (spotifyConnected || nonEmptyLines.length > 0) && (
+            <div
+              className="flex-shrink-0 border-t flex items-center gap-2 px-3 py-1.5"
+              style={{ borderColor: isOverlay ? 'rgba(255,255,255,0.1)' : borderColor }}
+            >
+              <span className="w-16 text-[11px] tabular-nums" style={{ opacity: 0.5 }}>
+                {isMatchingTrack && songDuration > 0 && `${formatMs(progressMs)} / ${formatMs(songDuration)}`}
+              </span>
+
+              <div className="flex-1 flex justify-center">
+                {!spotifyConnected ? null : isMatchingTrack ? (
+                  <PlayerControls isPlaying={isPlaying} color={isOverlay ? '#fff' : 'inherit'} />
+                ) : (
+                  <button
+                    onClick={() => { resumeFollow(); void player.playFrom(spotifyId, 0) }}
+                    className="flex items-center gap-1.5 px-3 h-9 rounded-full text-xs font-medium hover:opacity-80 transition-opacity"
+                    style={{ border: `1px solid ${isOverlay ? 'rgba(255,255,255,0.25)' : borderColor}` }}
+                  >
+                    <Play size={12} strokeWidth={2} fill="currentColor" />
+                    Diesen Song abspielen
+                  </button>
+                )}
+              </div>
+
+              <div className="w-16 flex justify-end">
+                {nonEmptyLines.length > 0 && (
+                  <button
+                    onClick={() => set('showTranslation', !s.showTranslation)}
+                    aria-pressed={s.showTranslation}
+                    aria-label="Übersetzung"
+                    title={s.showTranslation
+                      ? 'Übersetzung ausblenden'
+                      : `Auf ${LANG_LABELS[s.translateTo] ?? s.translateTo} übersetzen`}
+                    className="w-9 h-9 flex items-center justify-center rounded-full hover:opacity-80 transition-opacity"
+                    style={{
+                      opacity: s.showTranslation ? 1 : 0.5,
+                      background: s.showTranslation
+                        ? (isOverlay ? 'rgba(255,255,255,0.16)' : 'var(--color-surface-overlay)')
+                        : 'transparent',
+                    }}
+                  >
+                    <Languages size={15} strokeWidth={1.75} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* ── Sync mode bottom controls ── */}
           {syncMode && !syncDone && (

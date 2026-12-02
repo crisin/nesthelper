@@ -16,7 +16,7 @@ function statusLabel(e: PollEntry): string {
 
 /**
  * Debug view of the current-track polling: every request of the last minute
- * as a tick on a timeline (right = now), coloured by outcome, plus age of the
+ * as a tick on a timeline (left = now, ticks drift to the right as they age), coloured by outcome, plus age of the
  * last answer, requests per minute and average round trip.
  *
  * `compact` is the one-line version for the mobile bar.
@@ -81,14 +81,14 @@ export default function PollTick({ compact = false }: { compact?: boolean }) {
           {polling.playingMs / 1000}s / {polling.idleMs / 1000}s
         </span>
       </div>
-      {/* Timeline of the last minute; right edge is now */}
+      {/* Timeline of the last minute; left edge is now */}
       <div className="relative h-2.5 rounded-sm bg-surface-overlay/60 overflow-hidden">
         {recent.map((e) => (
           <span
             key={e.at}
             title={`${statusLabel(e)} · ${e.ms}ms · vor ${((now - e.at) / 1000).toFixed(0)}s`}
             className={`absolute top-0 bottom-0 w-px ${tone(e.status)}`}
-            style={{ left: `${(1 - (now - e.at) / WINDOW_MS) * 100}%` }}
+            style={{ left: `${((now - e.at) / WINDOW_MS) * 100}%` }}
           />
         ))}
       </div>

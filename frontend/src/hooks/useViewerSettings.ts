@@ -9,7 +9,10 @@ import {
   type ViewerThemeKey,
 } from '../stores/settingsStore'
 
+export { VIEWER_FONT_MIN, VIEWER_FONT_MAX } from '../stores/settingsStore'
+
 export type {
+  TranslateLang,
   ViewerBgMode,
   ViewerFont,
   ViewerSettings,

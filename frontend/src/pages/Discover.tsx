@@ -70,8 +70,9 @@ function HistoryRow({
 
   return (
     <li>
+      {/* Opening a song creates it from the play history when it is missing,
+          so a history row can simply be a link like every other row. */}
       <SongCard
-        noNavigate
         spotifyId={entry.spotifyId}
         imgUrl={entry.imgUrl}
         title={entry.track}
@@ -82,7 +83,7 @@ function HistoryRow({
               {timeAgoShort(entry.playedAt)}
             </span>
             <button
-              onClick={() => importMutation.mutate()}
+              onClick={(e) => { e.stopPropagation(); importMutation.mutate() }}
               disabled={importMutation.isPending || done}
               title={done ? 'Gespeichert' : 'Als Song speichern'}
               className={[
@@ -266,7 +267,7 @@ export default function Discover() {
                       <button
                         onClick={(e) => { e.stopPropagation(); toggleFavorite.mutate(s.spotifyId) }}
                         disabled={isSaving}
-                        aria-label={isSaved ? 'Remove from favorites' : 'Save to favorites'}
+                        aria-label={isSaved ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
                         className={[
                           'pointer-events-auto absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center text-base leading-none',
                           'bg-black/40 backdrop-blur-sm transition-all disabled:opacity-40',
@@ -598,7 +599,7 @@ export default function Discover() {
         {!isLoading && !isError && tab === 'activity' && (
           feed.length === 0 ? (
             <p className="text-sm text-foreground-subtle py-4">
-              No searches yet — be the first!
+              Noch keine Suchen — mach den Anfang!
             </p>
           ) : (
             <ul className="space-y-1.5">

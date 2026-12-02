@@ -4,9 +4,10 @@ import {
   Eye, Pencil, History, ChevronDown, ChevronUp, MessageSquarePlus,
   RotateCcw, Check, Music, Headphones, Timer, Loader2, Rewind, X,
   BookOpen, MessageSquare, Clock, Sparkles, Mic2, Pilcrow, Plus, Pen, ClipboardPaste, AudioLines,
+  Languages, AlertTriangle,
 } from 'lucide-react'
 import api from '../services/api'
-import type { SongLyrics, LyricsSection, LyricsStatus, LineAnnotation, LyricsFetchStatus, SpotifyCurrentlyPlayingResponse, LrclibPreview, LyricsTake } from '../types'
+import type { SongLyrics, LyricsSection, LyricsStatus, LineAnnotation, LyricsFetchStatus, SpotifyCurrentlyPlayingResponse, LrclibPreview, LrclibMatch, LyricsTake } from '../types'
 import VizzyTakePanel from './VizzyTakePanel'
 import { useAuthStore } from '../stores/authStore'
 import {
@@ -19,6 +20,14 @@ import {
 import { timeAgo, formatMs } from '../lib/format'
 import { describeError } from '../lib/errors'
 import { parsePastedLyrics, lyricsFromGeniusHtml } from '../lib/lyricsPaste'
+import { usePlayer } from '../hooks/usePlayer'
+import { useLyricsTranslation, LANG_LABELS } from '../hooks/useLyricsTranslation'
+import { useUserScrollPause } from '../hooks/useFollowScroll'
+import { useNotify } from '../stores/notificationStore'
+import { useSettingsStore } from '../stores/settingsStore'
+
+const PAGE_FONT_MIN = 0.85
+const PAGE_FONT_MAX = 2
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -190,6 +199,8 @@ function AnnotatedLine({
   showSingers,
   onSingerChange,
   singerSuggestions,
+  fontScale = 1,
+  translation,
 }: {
   lineId: string
   lineNumber: number
@@ -207,6 +218,10 @@ function AnnotatedLine({
   showSingers?: boolean
   onSingerChange?: (lineNumber: number, singer: string | null) => void
   singerSuggestions?: string[]
+  /** Text scale relative to the 15px default. */
+  fontScale?: number
+  /** Translated text, shown under the line. */
+  translation?: string
 }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
@@ -275,6 +290,7 @@ function AnnotatedLine({
 
   return (
     <div
+      data-line-id={lineId}
       className={[
         'group rounded-lg transition-colors px-2 -mx-2',
         isActive ? 'bg-accent/10' : 'hover:bg-surface-overlay/50',
@@ -349,11 +365,17 @@ function AnnotatedLine({
 
         <span
           className={[
-            'flex-1 text-[15px] leading-[1.85] tracking-[0.008em] transition-colors',
+            'flex-1 leading-[1.85] tracking-[0.008em] transition-colors',
             isActive ? 'text-foreground font-medium' : 'text-foreground',
           ].join(' ')}
+          style={{ fontSize: `${15 * fontScale}px` }}
         >
           {text}
+          {translation && (
+            <span className="block text-[0.78em] leading-snug font-normal text-foreground-muted pb-1.5">
+              {translation}
+            </span>
+          )}
         </span>
 
         {/* Singer badge */}
@@ -401,7 +423,7 @@ function AnnotatedLine({
         {showAnnotations && !editing && (
           <button
             onClick={openEditor}
-            title={myAnnotation ? 'Edit your annotation' : 'Add annotation'}
+            title={myAnnotation ? 'Notiz bearbeiten' : 'Notiz hinzufügen'}
             className={[
               'flex-shrink-0 mt-1.5 p-0.5 rounded transition-colors',
               myAnnotation
@@ -507,6 +529,8 @@ function StructuredLyricsView({
   showSingers,
   onSectionsChange,
   onSingerChange,
+  fontScale,
+  translationLines,
 }: {
   lyrics: SongLyrics
   spotifyId: string
@@ -522,6 +546,9 @@ function StructuredLyricsView({
   showSingers?: boolean
   onSectionsChange?: (sections: { label: string; startLine: number }[]) => void
   onSingerChange?: (lineNumber: number, singer: string | null) => void
+  fontScale?: number
+  /** Index i belongs to lineNumber i + 1. */
+  translationLines?: string[] | null
 }) {
   const currentUserId = useAuthStore((s) => s.user?.id ?? '')
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null)
@@ -536,6 +563,17 @@ function StructuredLyricsView({
     enabled: (lyrics.lines?.length ?? 0) > 0,
     staleTime: 30_000,
   })
+
+  // Karaoke: keep the sung line in view. It used to highlight lines that had
+  // long scrolled off the screen. Scrolling by hand pauses this for a moment.
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const { isPaused } = useUserScrollPause()
+  useEffect(() => {
+    if (!activeLineId || isPaused()) return
+    containerRef.current
+      ?.querySelector(`[data-line-id="${activeLineId}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [activeLineId, isPaused])
 
   if (!lyrics.lines?.length) {
     return <LyricsView lyrics="" onEdit={onEdit} />
@@ -579,7 +617,7 @@ function StructuredLyricsView({
   }
 
   return (
-    <div className="rounded-xl bg-surface-raised border border-edge overflow-hidden">
+    <div ref={containerRef} className="rounded-xl bg-surface-raised border border-edge overflow-hidden">
       {/* Lag compensation strip — visible only when sync panel is open and there are timestamps */}
       {showTimestamps && hasAnyTimestamp && shiftTimestamps && (
         <div className="px-4 py-2 border-b border-edge flex items-center gap-1.5">
@@ -684,6 +722,8 @@ function StructuredLyricsView({
                 showSingers={showSingers}
                 onSingerChange={onSingerChange}
                 singerSuggestions={singerSuggestions}
+                fontScale={fontScale}
+                translation={translationLines?.[line.lineNumber - 1]}
               />
             </div>
           )
@@ -764,6 +804,97 @@ function VersionHistory({
   )
 }
 
+// ─── LRCLib match details ─────────────────────────────────────────────────────
+
+/** Reasons to look twice at an LRCLib hit. Renders nothing when it fits. */
+function MatchWarnings({ match }: { match: LrclibMatch }) {
+  const warnings: string[] = []
+  if (match.durationDiff != null && match.durationDiff > 3) {
+    warnings.push(
+      `Der Treffer ist ${match.durationDiff}s ${match.durationDiff > 20 ? 'deutlich ' : ''}länger oder kürzer als der Song — evtl. eine andere Version${match.synced ? ', Timestamps können daneben liegen' : ''}.`,
+    )
+  }
+  if (match.searchedAs) {
+    warnings.push(`Unter dem vollen Titel gab es nichts — gefunden als „${match.searchedAs}“.`)
+  }
+  if (warnings.length === 0) return null
+  return (
+    <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-700 dark:text-amber-300">
+      <AlertTriangle size={12} strokeWidth={2} className="flex-shrink-0 mt-0.5" />
+      <div className="space-y-0.5">{warnings.map((w) => <p key={w}>{w}</p>)}</div>
+    </div>
+  )
+}
+
+/** What the automatic import actually took — the answer to "can I trust this text?". */
+function ImportInfoPanel({
+  lyrics,
+  onCompare,
+  onClose,
+}: {
+  lyrics: SongLyrics
+  onCompare: () => void
+  onClose: () => void
+}) {
+  const match = lyrics.lrclibMatch
+  return (
+    <div className="rounded-xl border border-edge bg-surface-raised overflow-hidden">
+      <div className="flex items-center gap-2 px-4 py-3 border-b border-edge bg-surface">
+        <Sparkles size={13} className="text-accent flex-shrink-0" strokeWidth={2} />
+        <span className="text-xs font-semibold text-foreground flex-1">Von LRCLib importiert</span>
+        <button
+          onClick={onClose}
+          className="text-foreground-subtle hover:text-foreground transition-colors"
+          aria-label="Schließen"
+        >
+          <X size={13} strokeWidth={2} />
+        </button>
+      </div>
+      <div className="px-4 py-3 space-y-3">
+        {match ? (
+          <>
+            <div className="flex items-start gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-foreground">{match.trackName}</p>
+                <p className="text-[11px] text-foreground-muted">
+                  {match.artistName}{match.albumName ? ` · ${match.albumName}` : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-end items-center gap-1.5 flex-shrink-0 text-[10px]">
+                <span className={match.synced
+                  ? 'px-2 py-0.5 rounded-full bg-accent/10 border border-accent/20 font-medium text-accent'
+                  : 'px-2 py-0.5 rounded-full bg-surface-overlay border border-edge text-foreground-muted'}>
+                  {match.synced ? 'Mit Timestamps' : 'Nur Text'}
+                </span>
+                <span className="text-foreground-subtle">
+                  {match.lineCount} Zeilen · {formatMs(match.duration * 1000)} · {timeAgo(match.fetchedAt)}
+                </span>
+              </div>
+            </div>
+            <MatchWarnings match={match} />
+          </>
+        ) : (
+          <p className="text-[11px] text-foreground-muted">
+            Zu diesem Import ist kein Treffer gespeichert (er stammt von vor dieser Anzeige).
+            Mit „Treffer prüfen“ siehst du, was LRCLib aktuell zu dem Song liefert.
+          </p>
+        )}
+        <p className="text-[11px] text-foreground-subtle leading-relaxed">
+          Der Text wurde automatisch übernommen und nicht geprüft. Stimmt etwas nicht: bearbeiten,
+          einfügen oder über den Verlauf unten eine ältere Version zurückholen.
+        </p>
+        <button
+          onClick={onCompare}
+          className="px-3 py-1.5 rounded-lg border border-edge text-xs text-foreground-muted
+                     hover:text-foreground hover:border-foreground-muted/50 transition-colors"
+        >
+          Treffer prüfen
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // ─── LRCLib preview panel ─────────────────────────────────────────────────────
 
 function LrclibPreviewPanel({
@@ -788,7 +919,7 @@ function LrclibPreviewPanel({
       if (!preview) return
       const rawText = preview.lines.map((l) => l.text).join('\n')
       const saved = await api
-        .put<SongLyrics>(`/songs/${spotifyId}/lyrics`, { rawText, source: 'lrclib' })
+        .put<SongLyrics>(`/songs/${spotifyId}/lyrics`, { rawText, source: 'lrclib', lrclibMatch: preview.match })
         .then((r) => r.data)
       if (preview.isSynced && (saved.lines?.length ?? 0) > 0) {
         const timestampLines = preview.lines
@@ -859,9 +990,11 @@ function LrclibPreviewPanel({
               </div>
             </div>
 
-            {/* Lines preview */}
-            <div className="rounded-lg bg-surface border border-edge p-3 space-y-1 max-h-48 overflow-y-auto">
-              {preview.lines.slice(0, 8).map((line, i) => (
+            <MatchWarnings match={preview.match} />
+
+            {/* Lines preview — the whole text, so it can actually be checked */}
+            <div className="rounded-lg bg-surface border border-edge p-3 space-y-1 max-h-72 overflow-y-auto">
+              {preview.lines.map((line, i) => (
                 <div key={i} className="flex items-baseline gap-2">
                   {line.timestampMs != null && (
                     <span className="text-[9px] font-mono text-foreground-subtle flex-shrink-0 tabular-nums">
@@ -871,9 +1004,6 @@ function LrclibPreviewPanel({
                   <span className="text-xs text-foreground leading-relaxed">{line.text || <span className="text-foreground-subtle italic">—</span>}</span>
                 </div>
               ))}
-              {preview.lines.length > 8 && (
-                <p className="text-[10px] text-foreground-subtle pt-1">… und {preview.lines.length - 8} weitere Zeilen</p>
-              )}
             </div>
 
             {/* Actions */}
@@ -951,7 +1081,8 @@ function PasteImportPanel({
   })
 
   const sectionAt = new Map(parsed?.sections.map((s) => [s.startLine, s.label]) ?? [])
-  const previewLines = parsed ? parsed.rawText.split('\n').slice(0, 12) : []
+  // Everything that will be saved — a cut-off preview hid what the cleanup did further down.
+  const previewLines = parsed ? parsed.rawText.split('\n') : []
 
   return (
     <div className="rounded-xl border border-edge bg-surface-raised overflow-hidden">
@@ -1010,7 +1141,7 @@ function PasteImportPanel({
               )}
             </div>
 
-            <div className="rounded-lg bg-surface border border-edge p-3 max-h-56 overflow-y-auto">
+            <div className="rounded-lg bg-surface border border-edge p-3 max-h-[60vh] overflow-y-auto">
               {previewLines.map((line, i) => (
                 <div key={i}>
                   {sectionAt.has(i + 1) && (
@@ -1021,9 +1152,6 @@ function PasteImportPanel({
                   <p className="text-xs text-foreground leading-relaxed min-h-[1em]">{line}</p>
                 </div>
               ))}
-              {lineCount > previewLines.filter((l) => l.trim()).length && (
-                <p className="text-[10px] text-foreground-subtle pt-1">… und mehr</p>
-              )}
             </div>
 
             {lyrics && lyrics.rawText.trim() !== '' && (
@@ -1087,6 +1215,13 @@ export default function LyricsEditor({ spotifyId, fetchStatus, onOpenViewer, art
   const [showTake, setShowTake] = useState(false)
   const [showSections, setShowSections] = useState(false)
   const [showSingers, setShowSingers] = useState(false)
+  const [showImportInfo, setShowImportInfo] = useState(false)
+  const notify = useNotify()
+  const player = usePlayer()
+  const showTranslation = useSettingsStore((s) => s.viewer.showTranslation)
+  const translateTo = useSettingsStore((s) => s.viewer.translateTo)
+  const fontScale = useSettingsStore((s) => s.viewer.pageFontSize)
+  const updateSetting = useSettingsStore((s) => s.update)
 
   const { data: lyrics = null } = useQuery<SongLyrics | null>({
     queryKey: ['lyrics', spotifyId],
@@ -1109,12 +1244,36 @@ export default function LyricsEditor({ spotifyId, fetchStatus, onOpenViewer, art
   // lyrics. Polling stops right then, and the cached null (60s stale) showed
   // "Noch keine Lyrics" for a song that had them — so fetch once more on the flip.
   const prevFetchStatus = useRef(fetchStatus)
+  /** An automatic import just finished while this page was open. */
+  const announceImport = useRef(false)
   useEffect(() => {
     if (prevFetchStatus.current === 'FETCHING' && fetchStatus !== 'FETCHING') {
       void queryClient.invalidateQueries({ queryKey: ['lyrics', spotifyId] })
+      if (fetchStatus === 'DONE') announceImport.current = true
+      if (fetchStatus === 'FAILED') {
+        notify.info('Automatischer Import: kein Treffer bei LRCLib. Lyrics lassen sich einfügen oder von Hand eintragen.', { lifetime: 7000 })
+      }
     }
     prevFetchStatus.current = fetchStatus
-  }, [fetchStatus, spotifyId, queryClient])
+  }, [fetchStatus, spotifyId, queryClient, notify])
+
+  // Say what the automatic import took — it used to just appear, with no way
+  // to tell whether it was the right song.
+  useEffect(() => {
+    const match = lyrics?.lrclibMatch
+    if (!announceImport.current || !match) return
+    announceImport.current = false
+    notify.success(
+      `Lyrics automatisch importiert: „${match.trackName}“ von ${match.artistName} · ${match.lineCount} Zeilen${match.synced ? ' · mit Timestamps' : ''}`,
+      { lifetime: 8000 },
+    )
+  }, [lyrics, notify])
+
+  const translation = useLyricsTranslation(
+    spotifyId,
+    showTranslation && mode === 'view' && !!lyrics?.rawText.trim(),
+    lyrics?.version,
+  )
 
   // Karaoke and timestamping want a tighter drift check than AppLayout's 5s —
   // but only while this song is the one playing. The position between polls
@@ -1402,12 +1561,65 @@ export default function LyricsEditor({ spotifyId, fetchStatus, onOpenViewer, art
             </button>
           )}
 
+          {mode === 'view' && lyrics && (lyrics.lines?.length ?? 0) > 0 && (
+            <button
+              onClick={() => updateSetting('viewer', { showTranslation: !showTranslation })}
+              title={showTranslation
+                ? 'Übersetzung ausblenden'
+                : `Auf ${LANG_LABELS[translateTo] ?? translateTo} übersetzen`}
+              className={[
+                'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors border',
+                showTranslation
+                  ? 'bg-accent/10 border-accent/30 text-accent'
+                  : 'border-edge text-foreground-subtle hover:text-foreground-muted',
+              ].join(' ')}
+            >
+              {translation.isLoading
+                ? <Loader2 size={11} className="animate-spin" />
+                : <Languages size={11} strokeWidth={2} />}
+              Übersetzen
+            </button>
+          )}
+
+          {mode === 'view' && lyrics && (lyrics.lines?.length ?? 0) > 0 && (
+            <div className="flex items-center rounded-md border border-edge text-xs text-foreground-subtle">
+              <button
+                onClick={() => updateSetting('viewer', { pageFontSize: Math.max(PAGE_FONT_MIN, +(fontScale - 0.15).toFixed(2)) })}
+                disabled={fontScale <= PAGE_FONT_MIN}
+                aria-label="Text kleiner"
+                title="Text kleiner"
+                className="px-2 py-1 font-bold hover:text-foreground-muted disabled:opacity-30 transition-colors"
+              >
+                A−
+              </button>
+              <button
+                onClick={() => updateSetting('viewer', { pageFontSize: Math.min(PAGE_FONT_MAX, +(fontScale + 0.15).toFixed(2)) })}
+                disabled={fontScale >= PAGE_FONT_MAX}
+                aria-label="Text größer"
+                title="Text größer"
+                className="px-2 py-1 font-bold border-l border-edge hover:text-foreground-muted disabled:opacity-30 transition-colors"
+              >
+                A+
+              </button>
+            </div>
+          )}
+
           {mode === 'view' && (
             lyrics?.lrclibSource ? (
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs border border-accent/20 bg-accent/8 text-accent/70">
+              <button
+                onClick={() => { setShowImportInfo((v) => !v); setShowLrclib(false) }}
+                title="Was wurde importiert?"
+                className={[
+                  'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs border transition-colors',
+                  showImportInfo
+                    ? 'border-accent/40 bg-accent/15 text-accent'
+                    : 'border-accent/20 bg-accent/8 text-accent/70 hover:text-accent',
+                ].join(' ')}
+              >
                 <Sparkles size={11} strokeWidth={2} />
                 von LRCLib importiert
-              </span>
+                <ChevronDown size={10} strokeWidth={2} className={showImportInfo ? 'rotate-180' : ''} />
+              </button>
             ) : (
               <button
                 onClick={() => { setShowLrclib((v) => !v); setShowPaste(false); setShowTake(false) }}
@@ -1463,6 +1675,30 @@ export default function LyricsEditor({ spotifyId, fetchStatus, onOpenViewer, art
         />
       )}
 
+      {showImportInfo && mode === 'view' && lyrics?.lrclibSource && (
+        <ImportInfoPanel
+          lyrics={lyrics}
+          onCompare={() => { setShowImportInfo(false); setShowLrclib(true) }}
+          onClose={() => setShowImportInfo(false)}
+        />
+      )}
+
+      {showTranslation && mode === 'view' && lyrics && (translation.error || translation.sameLanguage) && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-raised border border-edge text-[11px] text-foreground-muted">
+          <Languages size={11} strokeWidth={2} className="flex-shrink-0" />
+          {translation.error ? (
+            <>
+              <span className="flex-1 min-w-0 break-words">{translation.error}</span>
+              <button onClick={translation.retry} className="flex-shrink-0 underline underline-offset-2 hover:text-foreground">
+                Nochmal
+              </button>
+            </>
+          ) : (
+            <span>Der Text ist schon auf {LANG_LABELS[translation.lang] ?? translation.lang} — nichts zu übersetzen.</span>
+          )}
+        </div>
+      )}
+
       {/* LRCLib preview panel */}
       {showLrclib && (
         <LrclibPreviewPanel
@@ -1491,7 +1727,10 @@ export default function LyricsEditor({ spotifyId, fetchStatus, onOpenViewer, art
             shiftPending={flushShift.isPending}
             onEdit={() => setMode('edit')}
             activeLineId={activeLineId}
-            onSeek={(ms) => seek.mutate(ms)}
+            // Seeks when this song is playing, otherwise starts it at that line.
+            onSeek={(ms) => void player.playFrom(spotifyId, ms)}
+            fontScale={fontScale}
+            translationLines={showTranslation ? translation.lines : null}
             artistColors={artistColors}
             showSections={showSections}
             showSingers={showSingers}

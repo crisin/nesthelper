@@ -168,6 +168,15 @@
    --bg-ambient-opacity   ambient color strength 0–1
 */
 
+/* Feedback button, while its reminder bubble is up: a short wiggle, then rest */
+@keyframes nudge {
+  0%, 70%, 100% { transform: rotate(0) scale(1); }
+  74% { transform: rotate(-14deg) scale(1.08); }
+  80% { transform: rotate(12deg) scale(1.08); }
+  86% { transform: rotate(-8deg) scale(1.04); }
+  92% { transform: rotate(5deg) scale(1.02); }
+}
+
 @keyframes bg-pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
   50%       { transform: scale(var(--bg-pulse-scale, 1.02)); opacity: 0.85; }
@@ -187,4 +196,14 @@
   /* Safe area padding for notched devices */
   .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
   .mb-safe { margin-bottom:  env(safe-area-inset-bottom, 0px); }
+}
+
+.animate-nudge {
+  animation: nudge 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-nudge {
+    animation: none;
+  }
 }

@@ -8,6 +8,7 @@ import {
   useProgressTick,
 } from "../hooks/useNowPlaying";
 import LyricsViewer from "./LyricsViewer";
+import PlayerControls from "./PlayerControls";
 import TrackCover from "./TrackCover";
 import { formatMs } from '../lib/format'
 
@@ -98,6 +99,8 @@ export default function NowPlayingWidget() {
             </span>
           </div>
         </Link>
+
+        <PlayerControls isPlaying={is_playing} className="pb-1.5" />
 
         {/* Fullscreen lyrics — used to be the primary click, now explicit */}
         <button

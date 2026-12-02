@@ -27,14 +27,14 @@ function PlayRow({ entry }: { entry: PlayHistoryEntry }) {
       title={entry.track}
       artist={entry.artists.join(', ') || entry.artist}
       size="sm"
-      noNavigate
+      spotifyId={entry.spotifyId}
       actions={
         <>
           <span className="text-[10px] text-foreground-subtle hidden sm:block">
             {timeAgo(entry.playedAt)}
           </span>
           <button
-            onClick={() => importMutation.mutate()}
+            onClick={(e) => { e.stopPropagation(); importMutation.mutate() }}
             disabled={importMutation.isPending || done}
             title={done ? 'Gespeichert' : 'Als Song speichern'}
             className="w-7 h-7 flex items-center justify-center rounded-lg text-foreground-subtle

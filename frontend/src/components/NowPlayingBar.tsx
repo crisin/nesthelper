@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, Maximize2, Music } from 'lucide-react'
-import { useNowPlaying } from '../hooks/useNowPlaying'
+import { Maximize2, Music } from 'lucide-react'
+import { interpolateProgress, useNowPlaying, useProgressTick } from '../hooks/useNowPlaying'
 import LyricsViewer from './LyricsViewer'
+import PlayerControls from './PlayerControls'
 import PollTick from './PollTick'
 import { useSettingsStore } from '../stores/settingsStore'
 
@@ -11,12 +12,14 @@ import { useSettingsStore } from '../stores/settingsStore'
  *
  * The phone had no now-playing surface at all before this — the widget and its
  * "Song ansehen" action live in the desktop-only sidebar. Tapping the bar goes
- * straight to the song's detail page; the fullscreen lyrics overlay moves to a
- * separate button so the common case stays one tap.
+ * straight to the song's detail page; play/pause, skip and the fullscreen
+ * lyrics overlay are separate buttons so the common case stays one tap.
  */
 export default function NowPlayingBar() {
   // AppLayout owns the 5s poll; this only displays what's already in the cache.
-  const { data: track } = useNowPlaying({ poll: false })
+  const { data: track, dataUpdatedAt } = useNowPlaying({ poll: false })
+  // Position between polls is interpolated — the raw value only moved every 5s.
+  useProgressTick(!!track?.is_playing, 1_000)
   const [viewerOpen, setViewerOpen] = useState(false)
   const showPollTick = useSettingsStore((s) => s.polling.showTick)
 
@@ -27,7 +30,7 @@ export default function NowPlayingBar() {
   const artists = item.artists.map((a) => a.name).join(', ')
   const progressPct =
     item.duration_ms > 0
-      ? Math.min(((track.progress_ms ?? 0) / item.duration_ms) * 100, 100)
+      ? Math.min((interpolateProgress(track, dataUpdatedAt) / item.duration_ms) * 100, 100)
       : 0
 
   return (
@@ -70,12 +73,9 @@ export default function NowPlayingBar() {
           </div>
 
           {showPollTick && <PollTick compact />}
-          <ChevronRight
-            size={15}
-            strokeWidth={1.75}
-            className="text-foreground-subtle flex-shrink-0"
-          />
         </Link>
+
+        <PlayerControls isPlaying={track.is_playing} variant="compact" className="border-l border-edge" />
 
         <button
           onClick={() => setViewerOpen(true)}

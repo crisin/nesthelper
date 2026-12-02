@@ -95,6 +95,8 @@ export interface SongLyrics {
   version: number
   lastEditedBy: string | null
   lrclibSource: boolean
+  /** The LRCLib entry the text came from; null for typed, pasted or older imports. */
+  lrclibMatch?: LrclibMatch | null
   status: LyricsStatus
   createdAt: string
   updatedAt: string
@@ -254,12 +256,65 @@ export interface LrclibPreviewLine {
   timestampMs?: number
 }
 
+/** What LRCLib matched, kept with the lyrics so an import can be checked. */
+export interface LrclibMatch {
+  trackName: string
+  artistName: string
+  albumName: string
+  /** Seconds. */
+  duration: number
+  synced: boolean
+  lineCount: number
+  /** Seconds between the LRCLib entry and the Spotify track, when known. */
+  durationDiff: number | null
+  /** The title it was found under, when that is not the Spotify title. */
+  searchedAs: string | null
+  fetchedAt: string
+}
+
 export interface LrclibPreview {
   trackName: string
   artistName: string
   albumName: string
   isSynced: boolean
   lines: LrclibPreviewLine[]
+  match: LrclibMatch
+}
+
+// ─── Translation ──────────────────────────────────────────────────────────────
+
+export interface LyricsTranslation {
+  lang: string
+  sourceLang: string | null
+  provider: string
+  version: number
+  /** The lyrics changed since it was made. */
+  stale: boolean
+  /** Index i belongs to lineNumber i + 1; '' = nothing to show. */
+  lines: string[]
+  createdAt: string
+}
+
+export interface LyricsTranslationResponse {
+  provider: 'deepl' | 'mymemory'
+  translation: LyricsTranslation | null
+}
+
+// ─── Music video suggestions ──────────────────────────────────────────────────
+
+export interface VideoSuggestion {
+  videoId: string
+  title: string
+  channel: string
+  thumbnail: string
+}
+
+export interface VideoSuggestions {
+  /** False when the server has no YouTube API key. */
+  configured: boolean
+  query: string
+  results: VideoSuggestion[]
+  error?: string
 }
 
 // ─── Takes from vizzy ────────────────────────────────────────────────────────

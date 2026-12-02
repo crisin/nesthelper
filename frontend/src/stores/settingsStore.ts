@@ -30,7 +30,7 @@ export type ViewerTextAlign = 'left' | 'center'
 export interface ViewerSettings {
   // Typography
   font:            ViewerFont
-  fontSize:        number        // 0.65 – 2.5 rem
+  fontSize:        number        // 0.65 – 4 rem (VIEWER_FONT_MIN/MAX)
   fontWeight:      number        // 100 – 900
   spacing:         ViewerSpacing
   textAlign:       ViewerTextAlign
@@ -47,6 +47,24 @@ export interface ViewerSettings {
   inactiveOpacity: number        // 0 – 1 (when karaoke active)
   activeGlow:      boolean
   showSections:    boolean
+  /** Lyrics without timestamps scroll along with the song position. */
+  autoScroll:      boolean
+  /** Show the translation under each line. */
+  showTranslation: boolean
+  translateTo:     TranslateLang
+  /** Text scale of the lyrics on the song page (not the reading mode). */
+  pageFontSize:    number        // 0.85 – 2
+}
+
+export type TranslateLang = 'de' | 'en'
+
+export const VIEWER_FONT_MIN = 0.65
+export const VIEWER_FONT_MAX = 4
+
+/** One-off UI hints and when they were last shown. */
+export interface HintSettings {
+  /** Last time the feedback panel was opened or its reminder dismissed (ms). */
+  feedbackSeenAt: number
 }
 
 /** How often the current Spotify track is asked for. */
@@ -68,6 +86,7 @@ export interface AppSettings {
   visual: VisualSettings
   viewer: ViewerSettings
   polling: PollingSettings
+  hints: HintSettings
 }
 
 export type SectionKey = keyof AppSettings
@@ -112,12 +131,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
     inactiveOpacity: 0.35,
     activeGlow: false,
     showSections: true,
+    autoScroll: true,
+    showTranslation: false,
+    translateTo: 'de',
+    pageFontSize: 1,
   },
   polling: {
     playingMs: 5_000,
     idleMs: 15_000,
     fastMs: 3_000,
     showTick: false,
+  },
+  hints: {
+    feedbackSeenAt: 0,
   },
 }
 
@@ -141,6 +167,7 @@ function mergeWithDefaults(stored: unknown): AppSettings {
     visual,
     viewer: section('viewer'),
     polling: section('polling'),
+    hints: section('hints'),
   }
 }
 
@@ -311,5 +338,6 @@ function pick(s: AppSettings): AppSettings {
     visual: s.visual,
     viewer: s.viewer,
     polling: s.polling,
+    hints: s.hints,
   }
 }

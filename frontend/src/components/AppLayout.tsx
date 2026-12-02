@@ -20,6 +20,7 @@ import { useAuthStore } from "../stores/authStore";
 import { useVisualStore } from "../stores/visualStore";
 import BottomSheet from "./BottomSheet";
 import DynamicBackground from "./DynamicBackground";
+import FeedbackNudge from "./FeedbackNudge";
 import FeatureRequestPanel, { type PanelMode } from "./FeatureRequestPanel";
 import LyricsSearchButton from "./LyricsSearchButton";
 import Notifications from "./Notifications";
@@ -81,6 +82,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const { data: currentTrack } = useNowPlaying();
   const hasNowPlaying = !!currentTrack?.item;
   const showPollTick = useSettingsStore((s) => s.polling.showTick);
+  const updateSetting = useSettingsStore((s) => s.update);
+  const [nudging, setNudging] = useState(false);
+  /** Opening the feedback panel (or waving the reminder away) resets its clock. */
+  const markFeedbackSeen = () =>
+    updateSetting("hints", { feedbackSeenAt: Date.now() });
   const spotifyConnected = !!useSpotifyStatus().data?.connected;
 
   // Without this, tapping the 20th song in a list opens its page already
@@ -180,11 +186,24 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       {/* ── FAB ─────────────────────────────────────────────────────── */}
       <button
         onClick={() => setPickerOpen((v) => !v)}
-        className={`fixed ${hasNowPlaying ? "bottom-36" : "bottom-20"} right-4 sm:bottom-6 sm:right-6 z-40 w-12 h-12 rounded-full bg-accent text-black flex items-center justify-center shadow-lg hover:opacity-90 transition-opacity`}
+        className={`fixed ${hasNowPlaying ? "bottom-36" : "bottom-20"} right-4 sm:bottom-6 sm:right-6 z-40 w-12 h-12 rounded-full bg-accent text-black flex items-center justify-center shadow-lg hover:opacity-90 transition-opacity ${nudging ? "animate-nudge" : ""}`}
         title="Feedback"
       >
         <Lightbulb size={20} strokeWidth={2} />
       </button>
+
+      {/* Reminder that the feedback button exists — every couple of weeks */}
+      {!pickerOpen && !panelMode && (
+        <FeedbackNudge
+          className={`fixed ${hasNowPlaying ? "bottom-36" : "bottom-20"} right-[76px] sm:bottom-6 sm:right-[84px] z-40`}
+          onVisibleChange={setNudging}
+          onOpen={() => {
+            markFeedbackSeen();
+            setPickerOpen(true);
+          }}
+          onDismiss={markFeedbackSeen}
+        />
+      )}
 
       {/* Picker popup */}
       {pickerOpen && !panelMode && (
@@ -198,6 +217,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           >
             <button
               onClick={() => {
+                markFeedbackSeen();
                 setPanelMode("bug");
                 setPickerOpen(false);
               }}
@@ -208,6 +228,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </button>
             <button
               onClick={() => {
+                markFeedbackSeen();
                 setPanelMode("feature");
                 setPickerOpen(false);
               }}

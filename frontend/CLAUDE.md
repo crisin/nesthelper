@@ -45,6 +45,8 @@ Keep this updated when adding new queries. These are the canonical keys — inva
 | `['lyrics-takes']` | Own takes from vizzy, slim, all songs | [src/components/VizzyTakes.tsx](src/components/VizzyTakes.tsx) |
 | `['lyrics-takes', spotifyId]` | Own takes of one song, with lines | [src/components/LyricsEditor.tsx](src/components/LyricsEditor.tsx) |
 | `['lrclib-preview', spotifyId]` | LRCLib candidate lyrics | [src/components/LyricsEditor.tsx](src/components/LyricsEditor.tsx) |
+| `['lyrics-translation', spotifyId, lang]` | Cached translation (`{ provider, translation }`) | [src/hooks/useLyricsTranslation.ts](src/hooks/useLyricsTranslation.ts) |
+| `['video-suggestions', spotifyId]` | YouTube candidates, on demand (`staleTime: Infinity`) | [src/pages/SongDetail.tsx](src/pages/SongDetail.tsx) |
 | `['collections']` | User's collections | [src/pages/Collections.tsx](src/pages/Collections.tsx) |
 | `['collections-public']` | Public collections | [src/pages/Collections.tsx](src/pages/Collections.tsx) |
 | `['collection', id]` | Single collection detail | [src/pages/CollectionDetail.tsx](src/pages/CollectionDetail.tsx) |
@@ -92,7 +94,8 @@ JWT token + user identity, persisted to localStorage under `auth`. `{ token, use
 
 ### [`settingsStore`](src/stores/settingsStore.ts) — all UI settings, per user
 Several people share one browser, so settings live on the server (`User.settings` JSON, `GET`/`PATCH /users/me/settings`), not in loose localStorage keys.
-- Sections: `theme`, `search`, `discover`, `visual`, `viewer`, `polling`. Types + `DEFAULT_SETTINGS` live in the store.
+- Sections: `theme`, `search`, `discover`, `visual`, `viewer`, `polling`, `hints`. Types + `DEFAULT_SETTINGS` live in the store. A new section also needs a line in `mergeWithDefaults` and `pick`.
+- `viewer` also carries the song page's text scale (`pageFontSize`), the translation toggle + language, and `autoScroll`. `hints.feedbackSeenAt` drives [FeedbackNudge](src/components/FeedbackNudge.tsx), the two-weekly reminder bubble next to the feedback button.
 - **Adding a setting:** add the field + default. Stored data is merged over the defaults per section on load, so no migration and no version bump. A new nested object (like `visual.pages`) needs a line in `mergeWithDefaults`.
 - `update(section, patch)` merges into the section, writes the per-user browser cache (`settings:<userId>`, for first paint) and PATCHes the whole section after 500ms.
 - [SettingsSync](src/components/SettingsSync.tsx) (in `App`) loads on login, resets on logout and applies the theme class. Legacy browser keys are adopted once by the first account that has no server settings.
@@ -122,6 +125,9 @@ Wraps all authenticated pages. Owns the nav, the FAB, the scroll reset on naviga
 - Every request lands in the poll log (`usePollLog`); [PollTick](src/components/PollTick.tsx) visualizes it when `polling.showTick` is on.
 - [NowPlayingBar](src/components/NowPlayingBar.tsx) is the mobile surface, rendered inside the bottom nav so it stacks without magic offsets. [NowPlayingWidget](src/components/NowPlayingWidget.tsx) is the desktop sidebar equivalent. Both link straight to `/songs/:spotifyId`.
 - [LyricsViewer](src/components/LyricsViewer.tsx) (Lesen-Modus) follows Spotify: when the shown song is the playing one and the track changes, it swaps to the new track (not during sync mode). Any song it switched to goes through `GET /saved-lyrics/by-spotify/:id` (library + lyrics fetch) and its lyrics poll while `FETCHING`. `onClose(shownSpotifyId)` reports where it ended up; SongDetail navigates there.
+- **Controlling playback** goes through [usePlayer](src/hooks/usePlayer.ts) (`toggle`, `next`, `previous`, `playFrom(spotifyId, ms)`), never a hand-rolled `api.post`. It updates the cached track optimistically, refetches shortly after (Spotify reports the new state late) and turns Spotify's refusals (`SPOTIFY_NO_ACTIVE_DEVICE`, `SPOTIFY_PREMIUM_REQUIRED`) into a toast. `playFrom` seeks when that song is playing and otherwise starts it. [PlayerControls](src/components/PlayerControls.tsx) is the button row.
+- Lesen-Modus extras: tapping a line plays from there (timestamp, or an estimate from the line's place in an untimed text), lyrics without timestamps scroll with the song position (`viewer.autoScroll`, one `requestAnimationFrame` loop), Space/←/→ control playback, the screen stays awake. Anything that scrolls by itself asks `useUserScrollPause` ([useFollowScroll.ts](src/hooks/useFollowScroll.ts)) first, so reading ahead is not yanked back.
+- Translations: `useLyricsTranslation(spotifyId, enabled, lyricsVersion)` fetches the cached one and requests a missing/outdated one once. Lines are index-aligned with `lineNumber - 1`.
 - Opening a song never needs an existence check first: `GET /saved-lyrics/by-spotify/:spotifyId` creates the `Song` from the play history when it is missing.
 
 ### [DynamicBackground.tsx](src/components/DynamicBackground.tsx)

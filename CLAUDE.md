@@ -33,7 +33,7 @@ cd backend && npx prisma generate
 ```
 
 ## Environment
-- Backend: [backend/.env.example](backend/.env.example) → `DATABASE_URL`, `JWT_SECRET`, `SPOTIFY_CLIENT_ID/SECRET/REDIRECT_URI`, `REDIS_HOST/PORT`, `ADMIN_EMAIL`/`ADMIN_INITIAL_PASSWORD`
+- Backend: [backend/.env.example](backend/.env.example) → `DATABASE_URL`, `JWT_SECRET`, `SPOTIFY_CLIENT_ID/SECRET/REDIRECT_URI`, `REDIS_HOST/PORT`, `ADMIN_EMAIL`/`ADMIN_INITIAL_PASSWORD`; optional: `DEEPL_API_KEY` (translations), `YOUTUBE_API_KEY` (music video suggestions)
 - Frontend: [frontend/.env.example](frontend/.env.example) → `VITE_API_URL=http://localhost:3001`, `VITE_SPOTIFY_CLIENT_ID`
 
 ## Hard rules
@@ -75,7 +75,7 @@ new-helper/
 │       ├── song-notes/                ← per-user song notes
 │       ├── lyrics/                    ← legacy per-SavedLyric lyrics
 │       ├── line-annotations/          ← per-line annotations
-│       ├── lyrics-fetch/              ← BullMQ worker (lyrics.ovh)
+│       ├── lyrics-fetch/              ← BullMQ worker (LRCLib)
 │       ├── integrations/              ← API tokens + vizzy endpoints (song lookup, takes in)
 │       ├── lyrics-takes/              ← takes from vizzy: list, per song, delete
 │       ├── search/                    ← cross-entity search

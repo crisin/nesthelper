@@ -96,6 +96,13 @@ The Web API was cut back hard for apps registered after 2024-11-27, and again in
 
 > The consequence: this app's own data is worth more than Spotify's. Play history, annotations, tags, lyrics and collections cannot be taken away by a changelog. Treat Spotify metadata as an enrichment layer that the UI must work without.
 
+## LRCLib, translations, video search
+
+- **LRCLib has one client:** [`src/lyrics-fetch/lrclib.util.ts`](src/lyrics-fetch/lrclib.util.ts) (`findOnLrclib`). Exact lookup with duration, then search ranked by `pickBest` (duration closeness, synced over plain, never instrumentals), then once more with the edition noise stripped from the title ("- Remastered 2011", "(feat. X)"). Null = not there; network/5xx throws so the queue retries. Every import stores what it took in `SongLyrics.lrclibMatch` — the frontend shows it, so keep it filled when adding an import path.
+- **Player commands** (`SpotifyService.play/pause/skip/seek`) share `playerCommand`, which maps Spotify's refusals to errors with a `code` (`SPOTIFY_NO_ACTIVE_DEVICE` 409, `SPOTIFY_PREMIUM_REQUIRED` / `SPOTIFY_PLAYER_REFUSED` 403). Scope `user-modify-playback-state` was already granted.
+- **Translations** ([`translation.service.ts`](src/song-lyrics/translation.service.ts)): one `LyricsTranslation` row per lyrics + language, made from a specific `SongLyrics.version` (`stale` once the text moved on). `lines[i]` belongs to `lineNumber i + 1`. DeepL with `DEEPL_API_KEY`, else the keyless MyMemory API (≈5k characters/day per server; quota errors carry `code: 'TRANSLATION_QUOTA'`).
+- **Video suggestions** ([`video-search.service.ts`](src/songs/video-search.service.ts)): YouTube Data API, 100 quota units per search, cached in memory per song for a day. Without `YOUTUBE_API_KEY` it answers `configured: false` and the UI falls back to a search link.
+
 ## BullMQ queue pattern (optional Redis)
 ```typescript
 // Inject with @Optional so service still works without Redis configured
@@ -115,15 +122,15 @@ File: [`src/spotify/spotify.service.ts`](src/spotify/spotify.service.ts)
 |---|---|---|
 | [`auth`](src/auth/) | `/auth` | Login, JWT, forced first-login password change |
 | [`users`](src/users/) | `/admin/users` | Admin-only account provisioning + owner bootstrap |
-| [`spotify`](src/spotify/) | `/spotify` | Currently playing, search, audio-features, seek |
+| [`spotify`](src/spotify/) | `/spotify` | Currently playing, search, audio-features, seek, `player/{play,pause,next,previous}` |
 | [`saved-lyrics`](src/saved-lyrics/) | `/saved-lyrics` | User's saved songs (CRUD, visibility, tags) |
-| [`songs`](src/songs/) | `/songs` | Shared canonical Song entities |
-| [`song-lyrics`](src/song-lyrics/) | `/song-lyrics` | Shared structured lyrics per Song |
+| [`songs`](src/songs/) | `/songs` | Shared canonical Song entities, `:id/video/suggestions` (YouTube, needs `YOUTUBE_API_KEY`) |
+| [`song-lyrics`](src/song-lyrics/) | `/songs/:id/lyrics` | Shared structured lyrics per Song, LRCLib preview/batch, `translation` |
 | [`song-tags`](src/song-tags/) | `/song-tags` | CONTEXT/MOOD tags on shared Songs |
 | [`song-notes`](src/song-notes/) | `/song-notes` | Per-user notes on shared Songs |
 | [`lyrics`](src/lyrics/) | `/lyrics` | Legacy per-SavedLyric structured lyrics |
 | [`line-annotations`](src/line-annotations/) | `/line-annotations` | Per-line user annotations |
-| [`lyrics-fetch`](src/lyrics-fetch/) | *(queue worker)* | Fetch from lyrics.ovh, update fetchStatus |
+| [`lyrics-fetch`](src/lyrics-fetch/) | *(queue worker)* | Fetch from LRCLib, update fetchStatus |
 | [`search`](src/search/) | `/search` | Cross-entity full-text search |
 | [`search-history`](src/search-history/) | `/search-history` | Spotify search history |
 | [`library`](src/library/) | `/library` | Spotify library tracks + community insights |

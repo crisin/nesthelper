@@ -1226,7 +1226,7 @@ export default function LyricsEditor({ spotifyId, fetchStatus, onOpenViewer, art
   const { data: lyrics = null } = useQuery<SongLyrics | null>({
     queryKey: ['lyrics', spotifyId],
     queryFn: () =>
-      api.get<SongLyrics | null>(`/songs/${spotifyId}/lyrics`).then((r) => r.data),
+      api.get<SongLyrics | null | ''>(`/songs/${spotifyId}/lyrics`).then((r) => r.data || null),
     staleTime: 60_000,
     // An LRCLib lookup usually lands within a second or two
     refetchInterval: fetchStatus === 'FETCHING' ? 2_000 : false,

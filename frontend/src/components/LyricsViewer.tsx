@@ -222,7 +222,7 @@ export default function LyricsViewer({
 
   const { data: songLyrics } = useQuery<SongLyrics | null>({
     queryKey: ['lyrics', spotifyId],
-    queryFn:  () => api.get<SongLyrics | null>(`/songs/${spotifyId}/lyrics`).then((r) => r.data),
+    queryFn:  () => api.get<SongLyrics | null | ''>(`/songs/${spotifyId}/lyrics`).then((r) => r.data || null),
     enabled:  !!spotifyId,
     staleTime: 60_000,
     // An LRCLib lookup usually lands within a second or two

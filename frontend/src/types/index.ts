@@ -338,15 +338,51 @@ export interface LyricsTake {
   heardMs: number
   fromMs: number
   toMs: number
+  /** what vizzy said about its transcription: model, language, preset … */
+  engine: Record<string, unknown> | null
+  /** set once the take was gone through in the inbox */
+  reviewedAt: string | null
   createdAt: string
   lines: LyricsTakeLine[]
 }
 
-export interface LyricsTakeListItem extends Omit<LyricsTake, 'lines'> {
-  lineCount: number
+interface LyricsTakeSong {
   song: { spotifyId: string; title: string; artist: string; imgUrl: string | null }
   /** what the song already has */
   songLyrics: 'none' | 'text' | 'synced'
+}
+
+export interface LyricsTakeListItem extends Omit<LyricsTake, 'lines'>, LyricsTakeSong {
+  lineCount: number
+}
+
+/** One take as the inbox shows it: lines plus its song. */
+export interface LyricsTakeDetail extends LyricsTake, LyricsTakeSong {}
+
+/** One call vizzy made with an API token — a row of the sync log. */
+export interface IntegrationEvent {
+  id: string
+  source: string
+  kind: 'ping' | 'song' | 'take'
+  /** HTTP status vizzy got */
+  status: number
+  ms: number
+  createdAt: string
+  detail: {
+    spotifyId?: string | null
+    title?: string | null
+    artist?: string | null
+    found?: boolean
+    lines?: number
+    timedLines?: number
+    tags?: number
+    created?: boolean
+    takeId?: string
+    clock?: string
+    heardMs?: number
+    durationMs?: number | null
+    error?: string
+  }
 }
 
 // ─── Spotify Library (F15) ───────────────────────────────────────────────────

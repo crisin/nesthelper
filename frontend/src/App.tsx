@@ -10,6 +10,7 @@ import Collections from './pages/Collections'
 import CollectionDetail from './pages/CollectionDetail'
 import Analytics from './pages/Analytics'
 import Timeline from './pages/Timeline'
+import Inbox from './pages/Inbox'
 import Settings from './pages/Settings'
 import SpotifyLibrary from './pages/SpotifyLibrary'
 import PrivateRoute from './components/PrivateRoute'
@@ -84,6 +85,18 @@ const router = createBrowserRouter([
   {
     path: '/timeline',
     element: <AppPage><Timeline /></AppPage>,
+  },
+  {
+    path: '/inbox',
+    element: <AppPage><Inbox /></AppPage>,
+  },
+  {
+    path: '/inbox/sync',
+    element: <AppPage><Inbox tab="sync" /></AppPage>,
+  },
+  {
+    path: '/inbox/:id',
+    element: <AppPage><Inbox /></AppPage>,
   },
   {
     path: '/library',

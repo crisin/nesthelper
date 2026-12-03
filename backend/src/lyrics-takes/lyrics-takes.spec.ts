@@ -13,6 +13,8 @@ const row = (id: string, lyrics: unknown) => ({
   heardMs: 200_000,
   fromMs: 30_000,
   toMs: 62_500,
+  engine: { model: 'large-v3-turbo' },
+  reviewedAt: null,
   createdAt: new Date('2026-11-16T19:06:00.000Z'),
   lines: [
     {
@@ -36,6 +38,8 @@ function setup() {
   const prisma = {
     lyricsTake: {
       findMany: jest.fn(),
+      findFirst: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   };
@@ -93,6 +97,51 @@ describe('LyricsTakesService', () => {
       expect.objectContaining({
         where: { userId: USER, song: { spotifyId: 'sp-a' } },
       }),
+    );
+  });
+
+  it('gives one take with its lines and its song for the inbox', async () => {
+    const { service, prisma } = setup();
+    prisma.lyricsTake.findFirst.mockResolvedValue(
+      row('a', { rawText: 'Take on me', lines: [{ id: 'l1' }] }),
+    );
+
+    const take = await service.one(USER, 'a');
+
+    expect(take).toMatchObject({
+      id: 'a',
+      songLyrics: 'synced',
+      song: { spotifyId: 'sp-a' },
+      engine: { model: 'large-v3-turbo' },
+    });
+    expect(take.lines).toHaveLength(2);
+    expect(take.song).not.toHaveProperty('lyrics');
+    expect(prisma.lyricsTake.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'a', userId: USER } }),
+    );
+
+    prisma.lyricsTake.findFirst.mockResolvedValue(null);
+    await expect(service.one(USER, 'someone-elses')).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+
+  it('marks only the own take as gone through, and reopens it', async () => {
+    const { service, prisma } = setup();
+
+    const done = await service.setReviewed(USER, 'a', true);
+    expect(done.reviewedAt).toBeInstanceOf(Date);
+    expect(prisma.lyricsTake.updateMany).toHaveBeenCalledWith({
+      where: { id: 'a', userId: USER },
+      data: { reviewedAt: done.reviewedAt },
+    });
+
+    const open = await service.setReviewed(USER, 'a', false);
+    expect(open.reviewedAt).toBeNull();
+
+    prisma.lyricsTake.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.setReviewed(USER, 'nope', true)).rejects.toThrow(
+      NotFoundException,
     );
   });
 

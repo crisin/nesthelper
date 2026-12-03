@@ -10,11 +10,14 @@ import {
   Query,
   Req,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ApiTokenGuard } from './api-token.guard';
 import { ApiTokensService } from './api-tokens.service';
+import { IntegrationLogService } from './integration-log.service';
+import { VizzyLogInterceptor } from './vizzy-log.interceptor';
 import { VizzyService } from './vizzy.service';
 import { VizzyTakeDto } from './vizzy-take.dto';
 import { VizzyTakesService } from './vizzy-takes.service';
@@ -67,10 +70,32 @@ export class ApiTokensController {
   }
 }
 
+/** The sync log — what the integrations did with your tokens. Needs a
+ *  normal login. */
+@Controller('integrations/events')
+@UseGuards(JwtAuthGuard)
+export class IntegrationEventsController {
+  constructor(private readonly log: IntegrationLogService) {}
+
+  /** GET /integrations/events — own events, newest first */
+  @Get()
+  list(@Req() req: AuthedRequest) {
+    return this.log.list(req.user.id);
+  }
+
+  /** DELETE /integrations/events — empty the own log */
+  @Delete()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  clear(@Req() req: AuthedRequest) {
+    return this.log.clear(req.user.id);
+  }
+}
+
 /** For the vizzy visualizer, with an API token: song lookup, and takes
- *  (what it heard) coming back. */
+ *  (what it heard) coming back. Every call lands in the sync log. */
 @Controller('integrations/vizzy')
 @UseGuards(ApiTokenGuard)
+@UseInterceptors(VizzyLogInterceptor)
 export class VizzyController {
   constructor(
     private readonly vizzy: VizzyService,

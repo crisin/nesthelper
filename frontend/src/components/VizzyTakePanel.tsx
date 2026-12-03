@@ -4,6 +4,7 @@ import { AudioLines, Check, Loader2, Trash2, X } from 'lucide-react'
 import api from '../services/api'
 import type { LyricsTake, SongLyrics } from '../types'
 import { formatDate, formatMs, takeHeard } from '../lib/format'
+import { adoptTake } from '../lib/takes'
 
 /**
  * A take from vizzy for this song: what its live transcription heard, with
@@ -28,21 +29,8 @@ export default function VizzyTakePanel({
   const hasText = !!lyrics?.rawText.trim()
   const hasTimes = !!lyrics?.lines.some((l) => l.timestampMs != null)
 
-  // Same two steps as the LRCLib import: the text first, then the times onto
-  // the lines it created.
   const adopt = useMutation({
-    mutationFn: async () => {
-      const rawText = take.lines.map((l) => l.text).join('\n')
-      const saved = await api
-        .put<SongLyrics>(`/songs/${spotifyId}/lyrics`, { rawText, version: lyrics?.version })
-        .then((r) => r.data)
-      const timestamps = take.lines
-        .map((l, i) => ({ id: saved.lines[i]?.id, timestampMs: l.startMs }))
-        .filter((l): l is { id: string; timestampMs: number } => !!l.id)
-      if (timestamps.length > 0) {
-        await api.patch(`/songs/${spotifyId}/lyrics/timestamps`, { lines: timestamps })
-      }
-    },
+    mutationFn: () => adoptTake(spotifyId, take.lines, lyrics?.version),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['lyrics', spotifyId] })
       queryClient.invalidateQueries({ queryKey: ['lyrics-takes'] })

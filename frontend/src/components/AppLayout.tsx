@@ -6,6 +6,7 @@ import {
   Clock,
   Compass,
   Home,
+  Inbox,
   Library,
   Lightbulb,
   MoreHorizontal,
@@ -55,6 +56,7 @@ const PRIMARY_NAV: NavItem[] = [
 /** Everything else — behind "Mehr" on mobile, inline in the desktop sidebar. */
 const SECONDARY_NAV: NavItem[] = [
   { path: "/library", label: "Spotify-Import", Icon: Music2 },
+  { path: "/inbox", label: "vizzy-Inbox", Icon: Inbox },
   { path: "/analytics", label: "Statistiken", Icon: BarChart2 },
   { path: "/timeline", label: "Erinnerungen", Icon: Clock },
   { path: "/settings", label: "Einstellungen", Icon: Settings },

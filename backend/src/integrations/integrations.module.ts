@@ -3,10 +3,13 @@ import { AuthModule } from '../auth/auth.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ApiTokenGuard } from './api-token.guard';
 import { ApiTokensService } from './api-tokens.service';
+import { IntegrationLogService } from './integration-log.service';
 import {
   ApiTokensController,
+  IntegrationEventsController,
   VizzyController,
 } from './integrations.controller';
+import { VizzyLogInterceptor } from './vizzy-log.interceptor';
 import { VizzyService } from './vizzy.service';
 import { VizzyTakesService } from './vizzy-takes.service';
 
@@ -17,7 +20,18 @@ import { VizzyTakesService } from './vizzy-takes.service';
  */
 @Module({
   imports: [PrismaModule, AuthModule],
-  controllers: [ApiTokensController, VizzyController],
-  providers: [ApiTokensService, ApiTokenGuard, VizzyService, VizzyTakesService],
+  controllers: [
+    ApiTokensController,
+    IntegrationEventsController,
+    VizzyController,
+  ],
+  providers: [
+    ApiTokensService,
+    ApiTokenGuard,
+    IntegrationLogService,
+    VizzyLogInterceptor,
+    VizzyService,
+    VizzyTakesService,
+  ],
 })
 export class IntegrationsModule {}

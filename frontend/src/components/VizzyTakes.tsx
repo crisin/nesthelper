@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { AudioLines } from 'lucide-react'
 import api from '../services/api'
 import type { LyricsTakeListItem } from '../types'
@@ -22,9 +23,10 @@ export default function VizzyTakes() {
     staleTime: 30_000,
   })
 
-  // the newest take per song; the song page shows the others
-  const perSong = takes.filter(
-    (t, i) => takes.findIndex((o) => o.song.spotifyId === t.song.spotifyId) === i,
+  // what is still to go through — the newest take per song; the inbox has all
+  const open = takes.filter((t) => !t.reviewedAt)
+  const perSong = open.filter(
+    (t, i) => open.findIndex((o) => o.song.spotifyId === t.song.spotifyId) === i,
   )
   if (perSong.length === 0) return null
 
@@ -33,10 +35,14 @@ export default function VizzyTakes() {
       <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <AudioLines size={14} className="text-accent" strokeWidth={2} />
         Aufnahmen aus vizzy
-        <span className="text-xs font-normal text-foreground-subtle">{perSong.length}</span>
+        <span className="text-xs font-normal text-foreground-subtle flex-1">{perSong.length}</span>
+        <Link to="/inbox" className="text-xs font-normal text-accent hover:underline">
+          Zur Inbox
+        </Link>
       </h2>
       <p className="text-xs text-foreground-muted">
-        Mitgehörte Texte mit Zeiten. Öffne einen Song, um die Aufnahme anzusehen und zu übernehmen.
+        Mitgehörte Texte mit Zeiten, noch nicht durchgesehen. Öffne einen Song, um die Aufnahme zu übernehmen,
+        oder geh sie in der Inbox der Reihe nach durch.
       </p>
       <div className="space-y-1.5">
         {perSong.map((t) => (

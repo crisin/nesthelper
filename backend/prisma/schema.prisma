@@ -86,6 +86,7 @@ model User {
   playHistory         PlayHistory[]
   apiTokens ApiToken[]
   lyricsTakes LyricsTake[]
+  integrationEvents IntegrationEvent[]
 }
 
 model SpotifyToken {
@@ -513,6 +514,8 @@ model LyricsTake {
   engine     Json?
   /** [{ text, startMs, endMs, repeat }] */
   lines      Json
+  /** set when the user has gone through the take in the inbox ("erledigt") */
+  reviewedAt DateTime?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -521,4 +524,26 @@ model LyricsTake {
 
   @@unique([userId, songId, recordedAt])
   @@index([songId])
+}
+
+// One call an integration (vizzy) made with an API token, and how it ended —
+// the sync log behind the inbox's debug view. Only the newest few hundred per
+// user are kept (IntegrationLogService).
+model IntegrationEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  source    String   @default("vizzy")
+  /** "ping" | "song" | "take" */
+  kind      String
+  /** HTTP status the caller got */
+  status    Int
+  /** how long the request took */
+  ms        Int
+  /** what was asked and what came back — see IntegrationEventDetail */
+  detail    Json
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
 }

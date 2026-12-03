@@ -22,16 +22,38 @@ const TAKE_SELECT = {
   heardMs: true,
   fromMs: true,
   toMs: true,
+  engine: true,
   lines: true,
+  reviewedAt: true,
   createdAt: true,
 } satisfies Prisma.LyricsTakeSelect;
+
+/** The song a take belongs to, with just enough of its lyrics to tell what
+ *  it already has. */
+const SONG_SELECT = {
+  spotifyId: true,
+  title: true,
+  artist: true,
+  imgUrl: true,
+  lyrics: {
+    select: {
+      rawText: true,
+      lines: {
+        where: { timestampMs: { not: null } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  },
+} satisfies Prisma.SongSelect;
+
+type SongRow = Prisma.SongGetPayload<{ select: typeof SONG_SELECT }>;
 
 type TakeRow = Prisma.LyricsTakeGetPayload<{ select: typeof TAKE_SELECT }>;
 
 export type TakeDetail = Omit<TakeRow, 'lines'> & { lines: TakeLine[] };
 
-export type TakeListItem = Omit<TakeRow, 'lines'> & {
-  lineCount: number;
+type TakeSong = {
   song: {
     spotifyId: string;
     title: string;
@@ -40,6 +62,24 @@ export type TakeListItem = Omit<TakeRow, 'lines'> & {
   };
   songLyrics: SongLyricsState;
 };
+
+export type TakeListItem = Omit<TakeRow, 'lines'> & {
+  lineCount: number;
+} & TakeSong;
+
+/** One take for the inbox: its lines and the song it belongs to. */
+export type TakeWithSong = TakeDetail & TakeSong;
+
+function songOf({ lyrics, ...song }: SongRow): TakeSong {
+  return {
+    song,
+    songLyrics: !lyrics?.rawText.trim()
+      ? 'none'
+      : lyrics.lines.length > 0
+        ? 'synced'
+        : 'text',
+  };
+}
 
 function linesOf(row: TakeRow): TakeLine[] {
   return row.lines as unknown as TakeLine[];
@@ -61,41 +101,39 @@ export class LyricsTakesService {
       where: { userId },
       orderBy: { recordedAt: 'desc' },
       take: 200,
-      select: {
-        ...TAKE_SELECT,
-        song: {
-          select: {
-            spotifyId: true,
-            title: true,
-            artist: true,
-            imgUrl: true,
-            lyrics: {
-              select: {
-                rawText: true,
-                lines: {
-                  where: { timestampMs: { not: null } },
-                  select: { id: true },
-                  take: 1,
-                },
-              },
-            },
-          },
-        },
-      },
+      select: { ...TAKE_SELECT, song: { select: SONG_SELECT } },
     });
-    return rows.map(({ lines, song, ...take }) => {
-      const { lyrics, ...songInfo } = song;
-      return {
-        ...take,
-        lineCount: (lines as unknown as TakeLine[]).length,
-        song: songInfo,
-        songLyrics: !lyrics?.rawText.trim()
-          ? 'none'
-          : lyrics.lines.length > 0
-            ? 'synced'
-            : 'text',
-      };
+    return rows.map(({ lines, song, ...take }) => ({
+      ...take,
+      lineCount: (lines as unknown as TakeLine[]).length,
+      ...songOf(song),
+    }));
+  }
+
+  /** One own take with its lines and its song — the inbox's detail view. */
+  async one(userId: string, id: string): Promise<TakeWithSong> {
+    const row = await this.prisma.lyricsTake.findFirst({
+      where: { id, userId },
+      select: { ...TAKE_SELECT, song: { select: SONG_SELECT } },
     });
+    if (!row) throw new NotFoundException('Take not found');
+    const { song, ...take } = row;
+    return { ...take, lines: linesOf(take), ...songOf(song) };
+  }
+
+  /** Marks a take as gone through ("erledigt"), or puts it back. */
+  async setReviewed(
+    userId: string,
+    id: string,
+    reviewed: boolean,
+  ): Promise<{ id: string; reviewedAt: Date | null }> {
+    const reviewedAt = reviewed ? new Date() : null;
+    const { count } = await this.prisma.lyricsTake.updateMany({
+      where: { id, userId },
+      data: { reviewedAt },
+    });
+    if (count === 0) throw new NotFoundException('Take not found');
+    return { id, reviewedAt };
   }
 
   /** Own takes of one song, newest first, with their lines. */

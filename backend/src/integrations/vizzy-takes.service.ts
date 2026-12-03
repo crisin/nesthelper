@@ -88,12 +88,15 @@ export class VizzyTakesService {
     // vizzy rewrites a take while the song plays; the same one may come twice
     const before = await this.prisma.lyricsTake.findUnique({
       where: { userId_songId_recordedAt: key },
-      select: { id: true },
+      select: { id: true, lines: true },
     });
+    // other lines than last time are new material: back into the inbox
+    const changed =
+      !!before && JSON.stringify(before.lines) !== JSON.stringify(lines);
     const saved = await this.prisma.lyricsTake.upsert({
       where: { userId_songId_recordedAt: key },
       create: { ...key, source: 'vizzy', ...data },
-      update: data,
+      update: { ...data, ...(changed ? { reviewedAt: null } : {}) },
       select: { id: true },
     });
 

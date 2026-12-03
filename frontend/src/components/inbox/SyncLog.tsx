@@ -19,9 +19,22 @@ const FILTERS: [Filter, string][] = [
   ['error', 'Fehler'],
 ]
 
+/** how a take sent without a Spotify id found its song */
+const MATCHED: Record<string, string> = {
+  known: 'über Titel einem bekannten Song zugeordnet',
+  history: 'über den Hörverlauf zugeordnet',
+  library: 'über die Bibliothek zugeordnet',
+  spotify: 'über die Spotify-Suche zugeordnet',
+}
+
 const ICON = { ping: Radio, song: Search, take: AudioLines } as const
 
 const failed = (e: IntegrationEvent) => e.status >= 400
+
+/** A lookup vizzy made by title alone. Entries from before `byId` was
+ *  recorded only tell when nothing was found: a hit carries the song's id. */
+const withoutId = (e: IntegrationEvent) =>
+  e.kind === 'song' && (e.detail.byId === false || (e.detail.byId == null && !e.detail.found && !e.detail.spotifyId))
 
 function songName(e: IntegrationEvent): string {
   const { artist, title, spotifyId } = e.detail
@@ -42,14 +55,19 @@ function describe(e: IntegrationEvent): { what: string; result: string } {
           ? 'nicht bekannt'
           : d.lines
             ? `${d.lines} Zeilen, ${d.timedLines ?? 0} mit Zeit · ${d.tags ?? 0} Tags`
-            : `kein Text · ${d.tags ?? 0} Tags`,
+            : `bekannt, kein Text · ${d.tags ?? 0} Tags`,
     }
   }
   return {
     what: `Aufnahme: ${songName(e)}`,
     result: failed(e)
       ? `abgelehnt: ${d.error ?? ''}`
-      : `${d.lines ?? '?'} Zeilen ${d.created ? 'neu angelegt' : 'ersetzt (gleiche Aufnahme nochmal)'}`,
+      : [
+          `${d.lines ?? '?'} Zeilen ${d.created ? 'neu angelegt' : 'ersetzt (gleiche Aufnahme nochmal)'}`,
+          d.matchedBy ? MATCHED[d.matchedBy] : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
   }
 }
 
@@ -112,6 +130,10 @@ export default function SyncLog() {
   const errors = today.filter(failed).length
   const last = events[0]
   const lastTake = events.find((e) => e.kind === 'take' && !failed(e))
+  const blind = lookups.filter(withoutId).length
+  // a vizzy from before 3 Dec 2026 keeps takes of songs it has no Spotify id
+  // for; when it asks by title all day and no take arrives, that is why
+  const noIds = blind >= 3 && blind >= lookups.length - known && !today.some((e) => e.kind === 'take')
 
   const shown = events.filter((e) =>
     filter === 'all' ? true : filter === 'error' ? failed(e) : e.kind === filter,
@@ -132,6 +154,21 @@ export default function SyncLog() {
           tone={errors > 0 ? 'text-red-600 dark:text-red-400' : undefined}
         />
       </div>
+
+      {noIds && (
+        <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 sm:px-4 py-3">
+          <p className="text-xs font-semibold text-foreground">
+            vizzy kommt an, kennt aber keine Spotify-ID
+          </p>
+          <p className="text-[11px] text-foreground-muted mt-1 leading-relaxed">
+            {blind} Song-Abfragen der letzten 24 Stunden kamen nur mit Titel und Künstler, und keine Aufnahme
+            ist angekommen. Ein älteres vizzy schickt Aufnahmen solcher Songs nicht ab („ohne Spotify-ID,
+            bleibt lokal“). Ein aktuelles schickt sie trotzdem, und der Song wird hier über Titel und Künstler
+            gefunden: vizzy aktualisieren, dort unter Lyrics → Aufnahmen prüfen, dass „An Lyrics Helper senden“
+            auf automatisch steht, und für Liegengebliebenes „Alle hochladen“ drücken.
+          </p>
+        </div>
+      )}
 
       <div className="rounded-xl border border-edge bg-surface-raised px-3 sm:px-4 py-3">
         <p className="text-xs font-semibold text-foreground">Tokens</p>
@@ -238,6 +275,7 @@ export default function SyncLog() {
                       className={`text-[11px] break-words ${bad ? 'text-red-600 dark:text-red-400' : 'text-foreground-muted'}`}
                     >
                       {result}
+                      {!bad && withoutId(e) && ' · ohne Spotify-ID gefragt'}
                     </p>
                   </div>
                   <div className="flex-shrink-0 text-right text-[10px] font-mono tabular-nums text-foreground-subtle leading-snug">
@@ -279,7 +317,7 @@ export default function SyncLog() {
       <p className="text-[11px] text-foreground-subtle leading-relaxed">
         Aktualisiert sich alle 10 Sekunden, die letzten 150 Aufrufe. Aufrufe mit ungültigem Token stehen hier
         nicht (sie gehören zu keinem Konto), und was vizzy gar nicht erst abschickt, auch nicht: Aufnahmen ohne
-        Spotify-ID bleiben in vizzy liegen.
+        Titel und Künstler bleiben in vizzy liegen.
       </p>
     </div>
   )

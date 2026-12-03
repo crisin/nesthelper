@@ -372,12 +372,16 @@ export interface IntegrationEvent {
     spotifyId?: string | null
     title?: string | null
     artist?: string | null
+    /** song lookup: vizzy asked with a Spotify id (missing on older entries) */
+    byId?: boolean
     found?: boolean
     lines?: number
     timedLines?: number
     tags?: number
     created?: boolean
     takeId?: string
+    /** take: "id", or how a take sent without one found its song */
+    matchedBy?: string
     clock?: string
     heardMs?: number
     durationMs?: number | null

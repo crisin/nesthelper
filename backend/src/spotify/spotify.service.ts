@@ -470,6 +470,37 @@ export class SpotifyService {
     }
   }
 
+  /**
+   * Catalogue search for one song by title and main artist, with the user's
+   * own connection. Never throws: without a working session the caller gets
+   * the reason.
+   */
+  async searchTracks(
+    userId: string,
+    title: string,
+    artist: string,
+  ): Promise<{ tracks: SpotifyTrackObject[] } | { error: string }> {
+    try {
+      const accessToken = await this.getValidAccessToken(userId);
+      const q = `track:"${title.replace(/"/g, '')}" artist:"${artist.replace(/"/g, '')}"`;
+      const res = await fetch(
+        `https://api.spotify.com/v1/search?type=track&limit=5&q=${encodeURIComponent(q)}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+      );
+      if (!res.ok) return { error: `Spotify answered ${res.status}` };
+      const data = (await res.json()) as {
+        tracks?: { items?: (SpotifyTrackObject | null)[] };
+      };
+      return {
+        tracks: (data.tracks?.items ?? []).filter(
+          (t): t is SpotifyTrackObject => !!t?.id,
+        ),
+      };
+    } catch (err) {
+      return { error: describeError(err) };
+    }
+  }
+
   async seek(userId: string, positionMs: number): Promise<void> {
     if (!Number.isFinite(positionMs) || positionMs < 0) {
       throw new BadRequestException(`Invalid positionMs: ${positionMs}`);

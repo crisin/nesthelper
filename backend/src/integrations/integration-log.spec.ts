@@ -96,7 +96,15 @@ describe('vizzy sync log', () => {
         query: { title: 'Kokain', artist: 'Bonez MC' },
         body: {},
       }),
-    ).toEqual({ spotifyId: null, title: 'Kokain', artist: 'Bonez MC' });
+    ).toEqual({
+      spotifyId: null,
+      byId: false,
+      title: 'Kokain',
+      artist: 'Bonez MC',
+    });
+    expect(
+      askedFor('song', { query: { spotifyId: 'sp-1' }, body: {} }),
+    ).toMatchObject({ spotifyId: 'sp-1', byId: true });
   });
 
   it('sums up the answer', () => {

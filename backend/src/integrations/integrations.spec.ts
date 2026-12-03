@@ -13,6 +13,7 @@ import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { VizzyTakeDto } from './vizzy-take.dto';
 import { TAKES_KEPT, VizzyTakesService } from './vizzy-takes.service';
+import { TakeSongResolver } from './take-song.resolver';
 
 const USER = 'user-1';
 
@@ -254,6 +255,14 @@ describe('VizzyTakesService', () => {
   });
 
   function setup(existing: { id: string }[] = []) {
+    const resolver = {
+      resolve: jest.fn().mockResolvedValue({
+        spotifyId: 'sp1',
+        matchedBy: 'history',
+        artists: ['a-ha'],
+        imgUrl: 'cover.jpg',
+      }),
+    };
     const prisma = {
       song: {
         upsert: jest.fn().mockResolvedValue({ id: 'song-1', spotifyId: 'sp1' }),
@@ -270,7 +279,11 @@ describe('VizzyTakesService', () => {
     };
     return {
       prisma,
-      service: new VizzyTakesService(prisma as unknown as PrismaService),
+      resolver,
+      service: new VizzyTakesService(
+        prisma as unknown as PrismaService,
+        resolver as unknown as TakeSongResolver,
+      ),
     };
   }
 
@@ -283,6 +296,7 @@ describe('VizzyTakesService', () => {
       id: 'take-new',
       spotifyId: 'sp1',
       created: true,
+      matchedBy: 'id',
       lines: 2,
     });
     // an unknown song is created from what vizzy knows; a known one is not changed
@@ -347,6 +361,33 @@ describe('VizzyTakesService', () => {
     });
   });
 
+  it('finds the song itself when vizzy sends no Spotify id', async () => {
+    const { service, prisma, resolver } = setup();
+    const receipt = await service.store(USER, { ...take(), spotifyId: null });
+
+    expect(resolver.resolve).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({ title: 'Take On Me', artist: 'a-ha' }),
+    );
+    expect(receipt).toMatchObject({ spotifyId: 'sp1', matchedBy: 'history' });
+    expect(prisma.song.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { spotifyId: 'sp1' },
+        create: expect.objectContaining({
+          artists: ['a-ha'],
+          imgUrl: 'cover.jpg',
+        }) as unknown,
+      }),
+    );
+
+    // with an id nobody is asked
+    resolver.resolve.mockClear();
+    await expect(service.store(USER, take())).resolves.toMatchObject({
+      matchedBy: 'id',
+    });
+    expect(resolver.resolve).not.toHaveBeenCalled();
+  });
+
   it('refuses a take without text or with a broken date', async () => {
     const { service, prisma } = setup();
     const empty = {
@@ -377,8 +418,12 @@ describe('VizzyTakesService', () => {
     await expect(
       errors({ ...take(), lines: Array.from({ length: 501 }, () => line) }),
     ).resolves.not.toHaveLength(0);
+    // vizzy without its own Spotify connection sends no id
+    await expect(errors({ ...take(), spotifyId: null })).resolves.toHaveLength(
+      0,
+    );
     await expect(
-      errors({ ...take(), spotifyId: null }),
+      errors({ ...take(), spotifyId: '' }),
     ).resolves.not.toHaveLength(0);
     await expect(
       errors({ ...take(), clock: 'guess' }),

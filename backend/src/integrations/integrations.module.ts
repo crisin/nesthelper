@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { PrismaModule } from '../prisma/prisma.module';
+import { SpotifyModule } from '../spotify/spotify.module';
 import { ApiTokenGuard } from './api-token.guard';
 import { ApiTokensService } from './api-tokens.service';
 import { FeedbackService } from './feedback.service';
 import { IntegrationLogService } from './integration-log.service';
+import { TakeSongResolver } from './take-song.resolver';
 import {
   ApiTokensController,
   FeedbackController,
@@ -21,7 +23,7 @@ import { VizzyTakesService } from './vizzy-takes.service';
  * the takes it sends back; the feedback pull script: bugs and wishes).
  */
 @Module({
-  imports: [PrismaModule, AuthModule],
+  imports: [PrismaModule, AuthModule, SpotifyModule],
   controllers: [
     ApiTokensController,
     FeedbackController,
@@ -33,6 +35,7 @@ import { VizzyTakesService } from './vizzy-takes.service';
     ApiTokenGuard,
     FeedbackService,
     IntegrationLogService,
+    TakeSongResolver,
     VizzyLogInterceptor,
     VizzyService,
     VizzyTakesService,

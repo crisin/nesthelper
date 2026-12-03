@@ -38,6 +38,8 @@ export function askedFor(
   if (kind === 'song') {
     return {
       spotifyId: str(req.query.spotifyId),
+      // the answer's id replaces the one above; this keeps what vizzy knew
+      byId: str(req.query.spotifyId) !== null,
       title: str(req.query.title),
       artist: str(req.query.artist),
     };
@@ -81,6 +83,9 @@ export function answered(
   if (kind === 'take') {
     return {
       created: r.created === true,
+      // a take sent without an id: the song it was matched to, and how
+      ...(str(r.spotifyId) ? { spotifyId: str(r.spotifyId) } : {}),
+      matchedBy: str(r.matchedBy) ?? undefined,
       takeId: str(r.id) ?? undefined,
       lines: num(r.lines),
     };

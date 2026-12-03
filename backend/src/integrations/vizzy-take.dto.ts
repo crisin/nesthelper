@@ -58,10 +58,13 @@ export class VizzyTakeDto {
   @IsIn([1])
   v: number;
 
+  /** missing when vizzy is not connected to Spotify itself: the song is
+   *  then found by title and artist (`TakeSongResolver`) */
+  @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  spotifyId: string;
+  spotifyId?: string | null;
 
   @IsString()
   @MaxLength(300)

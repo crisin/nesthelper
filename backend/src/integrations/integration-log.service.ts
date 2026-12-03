@@ -9,6 +9,8 @@ export type IntegrationEventDetail = {
   spotifyId?: string | null;
   title?: string | null;
   artist?: string | null;
+  /** song lookup: did vizzy ask with a Spotify id (false: by title only) */
+  byId?: boolean;
   /** song lookup: does Lyrics Helper know the song */
   found?: boolean;
   /** song lookup: lines sent back · take: lines taken in */
@@ -20,6 +22,8 @@ export type IntegrationEventDetail = {
   /** take: false when it replaced the same take sent before */
   created?: boolean;
   takeId?: string;
+  /** take: "id", or how a take without one found its song */
+  matchedBy?: string;
   /** take: what vizzy said about itself */
   clock?: string;
   heardMs?: number;

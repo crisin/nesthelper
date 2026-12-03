@@ -1,5 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  ResolvedSong,
+  TakeMatch,
+  TakeSongResolver,
+} from './take-song.resolver';
 
 /** One heard line, with its place in the song. */
 export type TakeLine = {
@@ -11,7 +16,7 @@ export type TakeLine = {
 
 /** A take as vizzy sends it (its `lyrics-takes/*.json`, unchanged). */
 export type TakeUpload = {
-  spotifyId: string;
+  spotifyId?: string | null;
   artist: string;
   title: string;
   durationMs?: number | null;
@@ -29,6 +34,8 @@ export type TakeReceipt = {
   /** false when the same take was sent before and is now replaced */
   created: boolean;
   lines: number;
+  /** "id": vizzy named the song; else how it was found by title and artist */
+  matchedBy: 'id' | TakeMatch;
 };
 
 /** takes kept per user and song; older ones go when a new one arrives */
@@ -41,7 +48,10 @@ export const TAKES_KEPT = 3;
  */
 @Injectable()
 export class VizzyTakesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly resolver: TakeSongResolver,
+  ) {}
 
   async store(userId: string, take: TakeUpload): Promise<TakeReceipt> {
     const recordedAt = new Date(take.recordedAt);
@@ -63,13 +73,28 @@ export class VizzyTakesService {
 
     // the song may be new here: vizzy hears things nobody saved yet
     const artist = take.artist.trim();
+    const match: ResolvedSong | { spotifyId: string; matchedBy: 'id' } =
+      take.spotifyId
+        ? { spotifyId: take.spotifyId, matchedBy: 'id' }
+        : await this.resolver.resolve(userId, {
+            title: take.title,
+            artist,
+            durationMs: take.durationMs,
+            recordedAt,
+          });
+    const found = match.matchedBy === 'id' ? null : match;
     const song = await this.prisma.song.upsert({
-      where: { spotifyId: take.spotifyId },
+      where: { spotifyId: match.spotifyId },
       create: {
-        spotifyId: take.spotifyId,
+        spotifyId: match.spotifyId,
         title: take.title.trim(),
-        artist,
-        artists: artist ? [artist] : [],
+        artist: found?.artists?.[0] ?? artist,
+        artists: found?.artists?.length
+          ? found.artists
+          : artist
+            ? [artist]
+            : [],
+        ...(found?.imgUrl ? { imgUrl: found.imgUrl } : {}),
       },
       update: {},
       select: { id: true, spotifyId: true },
@@ -115,6 +140,7 @@ export class VizzyTakesService {
       spotifyId: song.spotifyId,
       created: !before,
       lines: lines.length,
+      matchedBy: match.matchedBy,
     };
   }
 }

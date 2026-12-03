@@ -139,7 +139,7 @@ File: [`src/spotify/spotify.service.ts`](src/spotify/spotify.service.ts)
 | [`digest`](src/digest/) | `/digest` | Weekly digest (cron Mon 08:00 + read endpoint) |
 | [`feature-requests`](src/feature-requests/) | `/feature-requests` | Bugs + feature wishes (`kind` field) |
 | [`lyrics-takes`](src/lyrics-takes/) | `/lyrics-takes` | Takes from vizzy for the inbox: list, one by id, per song, `:id/reviewed`, delete |
-| [`integrations`](src/integrations/) | `/api-tokens`, `/integrations/*` | Personal API tokens (`ApiTokenGuard`), vizzy endpoints, `integrations/events` (sync log: every vizzy call lands in `IntegrationEvent` through `VizzyLogInterceptor`, newest 300 per user), `integrations/feedback` (export of bugs + wishes for `npm run feedback:pull`; status change admin-only) |
+| [`integrations`](src/integrations/) | `/api-tokens`, `/integrations/*` | Personal API tokens (`ApiTokenGuard`), vizzy endpoints (a take without `spotifyId` is matched to a song by title + artist in `TakeSongResolver`: known song → play history → library → Spotify search, else 422), `integrations/events` (sync log: every vizzy call lands in `IntegrationEvent` through `VizzyLogInterceptor`, newest 300 per user), `integrations/feedback` (export of bugs + wishes for `npm run feedback:pull`; status change admin-only) |
 
 ## Shared Song model (feat/saved-songs-rework)
 

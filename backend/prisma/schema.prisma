@@ -87,6 +87,7 @@ model User {
   apiTokens ApiToken[]
   lyricsTakes LyricsTake[]
   integrationEvents IntegrationEvent[]
+  tikkyLists TikkyList[]
 }
 
 model SpotifyToken {
@@ -546,4 +547,42 @@ model IntegrationEvent {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt(sort: Desc)])
+}
+
+// ─── Tikky sync: encrypted records of shared lists ──────────────────────────
+// The server stores ciphertext only and never merges; see TIKKY_SYNC_PLAN.md.
+
+model TikkyList {
+  /** client-made UUID (the id of the shared set in the app) */
+  id         String   @id
+  ownerId    String
+  /** sha256 (hex) of the list token derived from the invite secret */
+  tokenHash  String
+  /** last seq handed out; every accepted record gets head + 1 */
+  head       Int      @default(0)
+  createdAt  DateTime @default(now())
+  lastSyncAt DateTime @default(now())
+
+  owner   User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  records TikkyRecord[]
+
+  @@index([ownerId])
+  @@index([lastSyncAt])
+}
+
+model TikkyRecord {
+  listId String
+  /** opaque, chosen by the client, 1–64 chars [A-Za-z0-9_-] */
+  key    String
+  /** client clock, UTC milliseconds; higher wins */
+  rev    BigInt
+  /** position in the list's change order */
+  seq    Int
+  /** base64 ciphertext */
+  blob   String
+
+  list TikkyList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  @@id([listId, key])
+  @@index([listId, seq])
 }

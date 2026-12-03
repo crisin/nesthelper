@@ -139,6 +139,7 @@ File: [`src/spotify/spotify.service.ts`](src/spotify/spotify.service.ts)
 | [`digest`](src/digest/) | `/digest` | Weekly digest (cron Mon 08:00 + read endpoint) |
 | [`feature-requests`](src/feature-requests/) | `/feature-requests` | Bugs + feature wishes (`kind` field) |
 | [`lyrics-takes`](src/lyrics-takes/) | `/lyrics-takes` | Takes from vizzy for the inbox: list, one by id, per song, `:id/reviewed`, delete |
+| [`tikky-sync`](src/tikky-sync/) | `/tikky/v1/lists` | Sync store for the Tikky Takka app ([plan](../TIKKY_SYNC_PLAN.md)): ciphertext records per list, `seq` handed out under a row lock. No `JwtAuthGuard` on purpose: owner routes use `ApiTokenGuard`, `:listId/sync` the list token (`TikkyListGuard`). The only throttled controller; CORS via `TIKKY_ORIGINS` |
 | [`integrations`](src/integrations/) | `/api-tokens`, `/integrations/*` | Personal API tokens (`ApiTokenGuard`), vizzy endpoints (a take without `spotifyId` is matched to a song by title + artist in `TakeSongResolver`: known song → play history → library → Spotify search, else 422), `integrations/events` (sync log: every vizzy call lands in `IntegrationEvent` through `VizzyLogInterceptor`, newest 300 per user), `integrations/feedback` (export of bugs + wishes for `npm run feedback:pull`; status change admin-only) |
 
 ## Shared Song model (feat/saved-songs-rework)

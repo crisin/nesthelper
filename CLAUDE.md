@@ -89,6 +89,7 @@ new-helper/
 │       ├── lyrics-fetch/              ← BullMQ worker (LRCLib)
 │       ├── integrations/              ← API tokens + vizzy endpoints (song lookup, takes in) + feedback export
 │       ├── lyrics-takes/              ← takes from vizzy: list, per song, delete
+│       ├── tikky-sync/                ← encrypted records of shared Tikky Takka lists (`/tikky/v1`, no JWT: API token / list token)
 │       ├── search/                    ← cross-entity search
 │       ├── search-history/            ← Spotify search history
 │       ├── library/                   ← Spotify library sync

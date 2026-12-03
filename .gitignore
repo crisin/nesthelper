@@ -9,6 +9,8 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+# pulled bugs / wishes (npm run feedback:pull) — user content, not for the repo
+/feedback/
 dist
 dist-ssr
 *.local

@@ -81,18 +81,14 @@ function quantile(sorted: number[], q: number): number {
   return sorted[i]
 }
 
-/**
- * Finds each heard line in the song's text. A chorus stands in the text
- * several times, so among the lines that fit, the one closest in time wins
- * when the text has times; without times, the best fit.
- */
-export function compareTake(take: LyricsTakeLine[], text: LyricsLine[]): TakeComparison {
-  const written = text
-    .filter((l) => l.text.trim() !== '')
-    .map((line) => ({ line, words: words(line.text) }))
-  const heardIds = new Set<string>()
+type Written = { line: LyricsLine; words: string[] }
 
-  const matches = take.map((heard): TakeLineMatch | null => {
+/**
+ * Text with times: a chorus stands in the text several times, so among the
+ * lines that fit, the one closest in time wins.
+ */
+function matchByTime(take: LyricsTakeLine[], written: Written[]): (TakeLineMatch | null)[] {
+  return take.map((heard) => {
     const w = words(heard.text)
     let best: TakeLineMatch | null = null
     for (const cand of written) {
@@ -111,9 +107,63 @@ export function compareTake(take: LyricsTakeLine[], text: LyricsLine[]): TakeCom
               : sim > best.similarity)
       if (better) best = { line: cand.line, similarity: sim, deltaMs }
     }
-    if (best) heardIds.add(best.line.id)
     return best
   })
+}
+
+/**
+ * Text without times: all there is to go by is the order. Heard lines (in
+ * song order) are laid against the text (in line order) so that nothing
+ * crosses and the lines that fit, fit as well as possible — a weighted
+ * longest common subsequence. Each text line gets at most one heard line, the
+ * first time it was sung.
+ */
+function matchInOrder(take: LyricsTakeLine[], written: Written[]): (TakeLineMatch | null)[] {
+  const n = take.length
+  const m = written.length
+  const cols = m + 1
+  const sims = new Float32Array(n * m)
+  const score = new Float32Array((n + 1) * cols)
+  for (let i = 1; i <= n; i++) {
+    const w = words(take[i - 1].text)
+    for (let j = 1; j <= m; j++) {
+      const sim = similarity(w, written[j - 1].words)
+      sims[(i - 1) * m + (j - 1)] = sim
+      let best = Math.max(score[(i - 1) * cols + j], score[i * cols + j - 1])
+      if (sim >= SAME_LINE) best = Math.max(best, score[(i - 1) * cols + j - 1] + sim)
+      score[i * cols + j] = best
+    }
+  }
+  const matches: (TakeLineMatch | null)[] = take.map(() => null)
+  let i = n
+  let j = m
+  while (i > 0 && j > 0) {
+    const here = score[i * cols + j]
+    // leaving the later heard line out first keeps the earliest one that fits
+    if (here === score[(i - 1) * cols + j]) i--
+    else if (here === score[i * cols + j - 1]) j--
+    else {
+      matches[i - 1] = {
+        line: written[j - 1].line,
+        similarity: sims[(i - 1) * m + (j - 1)],
+        deltaMs: null,
+      }
+      i--
+      j--
+    }
+  }
+  return matches
+}
+
+/** Finds each heard line in the song's text — by time when the text has
+ *  times, by order when it has none. */
+export function compareTake(take: LyricsTakeLine[], text: LyricsLine[]): TakeComparison {
+  const written: Written[] = text
+    .filter((l) => l.text.trim() !== '')
+    .map((line) => ({ line, words: words(line.text) }))
+  const timed = written.some((c) => c.line.timestampMs != null)
+  const matches = timed ? matchByTime(take, written) : matchInOrder(take, written)
+  const heardIds = new Set(matches.flatMap((m) => (m ? [m.line.id] : [])))
 
   const deltas = matches
     .map((m) => m?.deltaMs)
@@ -132,6 +182,29 @@ export function compareTake(take: LyricsTakeLine[], text: LyricsLine[]): TakeCom
     unheard: written.filter((c) => !heardIds.has(c.line.id)).map((c) => c.line),
     timing,
   }
+}
+
+/**
+ * The times a take can give a text that has none: for every text line a heard
+ * line was matched to, the moment it was (first) heard.
+ */
+export function timesFromTake(
+  take: LyricsTakeLine[],
+  comparison: TakeComparison,
+): { id: string; timestampMs: number }[] {
+  const times = new Map<string, number>()
+  comparison.matches.forEach((match, i) => {
+    if (match && !times.has(match.line.id)) times.set(match.line.id, take[i].startMs)
+  })
+  return [...times].map(([id, timestampMs]) => ({ id, timestampMs }))
+}
+
+/** Puts a take's times onto the song's existing text. The text stays as it is. */
+export async function adoptTakeTimes(
+  spotifyId: string,
+  lines: { id: string; timestampMs: number }[],
+): Promise<void> {
+  await api.patch(`/songs/${spotifyId}/lyrics/timestamps`, { lines })
 }
 
 /** "+0,4 s" · "−1,2 s" */

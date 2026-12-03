@@ -3,9 +3,11 @@ import { AuthModule } from '../auth/auth.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ApiTokenGuard } from './api-token.guard';
 import { ApiTokensService } from './api-tokens.service';
+import { FeedbackService } from './feedback.service';
 import { IntegrationLogService } from './integration-log.service';
 import {
   ApiTokensController,
+  FeedbackController,
   IntegrationEventsController,
   VizzyController,
 } from './integrations.controller';
@@ -16,18 +18,20 @@ import { VizzyTakesService } from './vizzy-takes.service';
 /**
  * Personal API tokens and the endpoints local tools use with them
  * (currently vizzy: tags / mood / lyric sections of the song it plays, and
- * the takes it sends back).
+ * the takes it sends back; the feedback pull script: bugs and wishes).
  */
 @Module({
   imports: [PrismaModule, AuthModule],
   controllers: [
     ApiTokensController,
+    FeedbackController,
     IntegrationEventsController,
     VizzyController,
   ],
   providers: [
     ApiTokensService,
     ApiTokenGuard,
+    FeedbackService,
     IntegrationLogService,
     VizzyLogInterceptor,
     VizzyService,

@@ -42,8 +42,10 @@ Keep this updated when adding new queries. These are the canonical keys — inva
 | `['lyrics', spotifyId]` | Structured lyrics for a song | [src/components/LyricsEditor.tsx](src/components/LyricsEditor.tsx) |
 | `['annotations', spotifyId]` | Per-line annotations | [src/components/LyricsEditor.tsx](src/components/LyricsEditor.tsx) |
 | `['song-notes', spotifyId]` | Per-user notes on a song | [src/pages/SongDetail.tsx](src/pages/SongDetail.tsx) |
-| `['lyrics-takes']` | Own takes from vizzy, slim, all songs | [src/components/VizzyTakes.tsx](src/components/VizzyTakes.tsx) |
+| `['lyrics-takes']` | Own takes from vizzy, slim, all songs (carries `reviewedAt`) | [src/pages/Inbox.tsx](src/pages/Inbox.tsx), [src/components/VizzyTakes.tsx](src/components/VizzyTakes.tsx) |
 | `['lyrics-takes', spotifyId]` | Own takes of one song, with lines | [src/components/LyricsEditor.tsx](src/components/LyricsEditor.tsx) |
+| `['lyrics-take', id]` | One own take with lines + its song (inbox detail) | [src/components/inbox/TakeDetail.tsx](src/components/inbox/TakeDetail.tsx) |
+| `['integration-events']` | Sync log: vizzy's calls and how they ended (refetches every 10s while open) | [src/components/inbox/SyncLog.tsx](src/components/inbox/SyncLog.tsx) |
 | `['lrclib-preview', spotifyId]` | LRCLib candidate lyrics | [src/components/LyricsEditor.tsx](src/components/LyricsEditor.tsx) |
 | `['lyrics-translation', spotifyId, lang]` | Cached translation (`{ provider, translation }`) | [src/hooks/useLyricsTranslation.ts](src/hooks/useLyricsTranslation.ts) |
 | `['video-suggestions', spotifyId]` | YouTube candidates, on demand (`staleTime: Infinity`) | [src/pages/SongDetail.tsx](src/pages/SongDetail.tsx) |
@@ -140,6 +142,14 @@ Wraps all authenticated pages. Owns the nav, the FAB, the scroll reset on naviga
 - Props: `{ mode: 'feature' | 'bug'; onClose: () => void }`
 - `mode='bug'` → orange accent; `mode='feature'` → neutral accent
 - API: `GET/POST /feature-requests?kind={mode}`
+
+### vizzy inbox ([pages/Inbox.tsx](src/pages/Inbox.tsx), `/inbox`, `/inbox/:id`, `/inbox/sync`)
+- One page, two panes from `lg:` up; below that the list and the take are separate screens (`/inbox/:id`).
+- A take is "offen" until `reviewedAt` is set (`PATCH /lyrics-takes/:id/reviewed`). Marking one done or deleting it moves on to the next in the list. Adopting a take as a draft also marks it done.
+- [TakeDetail](src/components/inbox/TakeDetail.tsx) holds the take against the song's text with `compareTake` ([lib/takes.ts](src/lib/takes.ts)): which heard lines are in the text, which text lines were never heard, and the time offset. All client-side, from the `['lyrics', spotifyId]` cache.
+- [SyncLog](src/components/inbox/SyncLog.tsx) is the debug view of the connection itself (`GET /integrations/events`).
+- Turning a take into lyrics goes through `adoptTake` in `lib/takes.ts` — also used by `VizzyTakePanel` on the song page.
+- Text without times: `compareTake` aligns heard lines to the text by order (weighted LCS, so a repeated chorus lands on the right occurrence), and "Nur die Zeiten übernehmen" writes those times with `adoptTakeTimes` (`PATCH /songs/:id/lyrics/timestamps`). The text is never touched. Text with times is matched by nearest time instead.
 
 ### [SongCard.tsx](src/components/SongCard.tsx)
 - The one row component for song lists. Pass `spotifyId` and it navigates to the song page by itself.

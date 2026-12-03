@@ -6,16 +6,19 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Query,
   Req,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { FeatureStatus } from '@prisma/client';
+import { IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ApiTokenGuard } from './api-token.guard';
 import { ApiTokensService } from './api-tokens.service';
+import { FeedbackService } from './feedback.service';
 import { IntegrationLogService } from './integration-log.service';
 import { VizzyLogInterceptor } from './vizzy-log.interceptor';
 import { VizzyService } from './vizzy.service';
@@ -45,6 +48,29 @@ export class VizzySongQueryDto {
   @IsString()
   @MaxLength(300)
   artist?: string;
+}
+
+export class FeedbackQueryDto {
+  /** "open" (default), "all", or a comma-separated list of statuses */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  status?: string;
+
+  @IsOptional()
+  @IsIn(['feature', 'bug'])
+  kind?: string;
+
+  /** ISO date — only entries changed since then */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  since?: string;
+}
+
+export class FeedbackStatusDto {
+  @IsEnum(FeatureStatus)
+  status: FeatureStatus;
 }
 
 /** Managing your own tokens — needs a normal login. */
@@ -118,5 +144,29 @@ export class VizzyController {
   @Post('takes')
   take(@Req() req: AuthedRequest, @Body() dto: VizzyTakeDto) {
     return this.takes.store(req.user.id, dto);
+  }
+}
+
+/** Bugs and feature wishes for a local tool, with an API token — what
+ *  `npm run feedback:pull` reads. */
+@Controller('integrations/feedback')
+@UseGuards(ApiTokenGuard)
+export class FeedbackController {
+  constructor(private readonly feedback: FeedbackService) {}
+
+  /** GET /integrations/feedback?status=open&kind=bug&since=2026-12-01 */
+  @Get()
+  list(@Query() q: FeedbackQueryDto) {
+    return this.feedback.list(q);
+  }
+
+  /** PATCH /integrations/feedback/:id/status — admins only */
+  @Patch(':id/status')
+  setStatus(
+    @Req() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body() dto: FeedbackStatusDto,
+  ) {
+    return this.feedback.setStatus(req.user.id, id, dto.status);
   }
 }

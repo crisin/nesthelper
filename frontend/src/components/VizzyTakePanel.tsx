@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AudioLines, Check, Loader2, Trash2, X } from 'lucide-react'
 import api from '../services/api'
@@ -116,7 +117,12 @@ export default function VizzyTakePanel({
           <p className="text-[11px] text-foreground-muted leading-relaxed">
             {hasTimes
               ? 'Der Song hat schon Text mit Zeiten. Die Aufnahme ist nur zum Vergleichen da.'
-              : 'Der Song hat schon Text. Übernehmen würde ihn ersetzen, deshalb geht das hier nicht — die Zeiten aus der Aufnahme auf den vorhandenen Text zu legen, kommt als nächster Schritt.'}
+              : 'Der Song hat schon Text. Übernehmen würde ihn ersetzen, deshalb geht das hier nicht. '}
+            {!hasTimes && (
+              <Link to={`/inbox/${take.id}`} className="text-accent hover:underline">
+                Nur die Zeiten übernehmen (in der Inbox)
+              </Link>
+            )}
           </p>
         )}
 

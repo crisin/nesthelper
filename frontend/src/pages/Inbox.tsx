@@ -94,7 +94,7 @@ export default function Inbox({ tab = 'takes' }: { tab?: 'takes' | 'sync' }) {
   const loadFailed = queryHasNoData(status, fetchStatus)
 
   return (
-    <div className="px-4 sm:px-8 py-8 max-w-6xl mx-auto space-y-5">
+    <div className="px-4 sm:px-8 pt-8 pb-24 max-w-6xl mx-auto space-y-5">
       <div className={id ? 'hidden lg:block' : ''}>
         <p className="text-[11px] font-semibold text-foreground-subtle uppercase tracking-widest mb-1">vizzy</p>
         <h1 className="text-2xl font-bold text-foreground">Inbox</h1>

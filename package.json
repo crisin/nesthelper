@@ -4,7 +4,9 @@
   "scripts": {
     "dev": "concurrently --names \"backend,frontend\" --prefix-colors \"blue,green\" \"npm run dev:backend\" \"npm run dev:frontend\"",
     "dev:backend": "npm --prefix backend run start:dev",
-    "dev:frontend": "npm --prefix frontend run dev"
+    "dev:frontend": "npm --prefix frontend run dev",
+    "feedback:pull": "node scripts/feedback.mjs pull",
+    "feedback:status": "node scripts/feedback.mjs status"
   },
   "devDependencies": {
     "concurrently": "^9.0.0"

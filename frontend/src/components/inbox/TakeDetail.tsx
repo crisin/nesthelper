@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, Check, CheckCheck, Copy, ExternalLink, Loader2, Play, Repeat, RotateCcw, Trash2,
+  ArrowLeft, Check, CheckCheck, Clock, Copy, ExternalLink, Loader2, Play, Repeat, RotateCcw, Trash2,
 } from 'lucide-react'
 import api from '../../services/api'
 import type { LyricsTakeDetail, LyricsTakeListItem, SongLyrics } from '../../types'
@@ -13,7 +13,7 @@ import { useNotify } from '../../stores/notificationStore'
 import { describeError } from '../../lib/errors'
 import { queryHasNoData } from '../../lib/queryState'
 import { formatDate, formatMs, takeHeard } from '../../lib/format'
-import { adoptTake, compareTake, formatDelta } from '../../lib/takes'
+import { adoptTake, adoptTakeTimes, compareTake, formatDelta, timesFromTake } from '../../lib/takes'
 
 /** a silence this long between two heard lines gets its own row */
 const GAP_MS = 12_000
@@ -99,6 +99,31 @@ export default function TakeDetail({
       if (reviewedAt) onHandled(id)
     },
     onError: (err) => notify.error(describeError(err, 'Konnte nicht gespeichert werden')),
+  })
+
+  // text without times: the times this take could put onto it
+  const times = useMemo(
+    () =>
+      take && comparison && take.songLyrics === 'text' ? timesFromTake(take.lines, comparison) : [],
+    [take, comparison],
+  )
+
+  const adoptTimes = useMutation({
+    mutationFn: async () => {
+      if (!take || times.length === 0) return null
+      await adoptTakeTimes(take.song.spotifyId, times)
+      return api
+        .patch<{ reviewedAt: string | null }>(`/lyrics-takes/${id}/reviewed`, { reviewed: true })
+        .then((r) => r.data)
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['lyrics', spotifyId] })
+      queryClient.invalidateQueries({ queryKey: ['lyrics-takes'] })
+      queryClient.invalidateQueries({ queryKey: key })
+      if (res) setReviewedInCache(res.reviewedAt)
+      notify.info(`${times.length} Zeilen haben jetzt eine Zeit. Der Text selbst ist unverändert.`)
+    },
+    onError: (err) => notify.error(describeError(err, 'Zeiten übernehmen hat nicht geklappt')),
   })
 
   const adopt = useMutation({
@@ -188,7 +213,7 @@ export default function TakeDetail({
           </Link>
         </div>
 
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-[11px]">
+        <dl className="grid grid-cols-2 xl:grid-cols-4 gap-x-4 gap-y-2 text-[11px]">
           <div>
             <dt className="text-foreground-subtle">Mitgehört</dt>
             <dd className="text-foreground">
@@ -216,7 +241,7 @@ export default function TakeDetail({
             </dd>
           </div>
           {engine && (
-            <div className="col-span-2 sm:col-span-4">
+            <div className="col-span-2 xl:col-span-4">
               <dt className="text-foreground-subtle">Erkennung</dt>
               <dd className="text-foreground font-mono break-words">{engine}</dd>
             </div>
@@ -254,6 +279,23 @@ export default function TakeDetail({
             {comparison.unheard.length > 0 && (
               <li>
                 {comparison.unheard.length} Textzeilen hat vizzy nicht gehört (oder zu anders verstanden).
+              </li>
+            )}
+            {take.songLyrics === 'text' && (
+              <li>
+                {times.length > 0 ? (
+                  <>
+                    Die Zeiten lassen sich übernehmen:{' '}
+                    <span className="text-foreground font-medium">
+                      {times.length} von {times.length + comparison.unheard.length}
+                    </span>{' '}
+                    Textzeilen bekämen eine Zeit, zugeordnet nach der Reihenfolge im Song. Der Text bleibt, wie
+                    er ist; die übrigen Zeilen setzt du im Editor.
+                    {take.clock !== 'media' && ' Achtung: Diese Aufnahme hat nur grobe Zeiten.'}
+                  </>
+                ) : (
+                  'Keine gehörte Zeile passt zum Text, Zeiten lassen sich daraus nicht übernehmen.'
+                )}
               </li>
             )}
             {comparison.timing && (
@@ -342,6 +384,9 @@ export default function TakeDetail({
                     <p className="text-foreground-subtle">
                       {((line.endMs - line.startMs) / 1000).toFixed(1).replace('.', ',')} s
                     </p>
+                    {match && match.deltaMs == null && (
+                      <p className="text-foreground-muted">→ Z. {match.line.lineNumber}</p>
+                    )}
                     {match?.deltaMs != null && (
                       <p className={deltaTone(match.deltaMs)}>{formatDelta(match.deltaMs)}</p>
                     )}
@@ -384,12 +429,23 @@ export default function TakeDetail({
             Als Entwurf übernehmen
           </button>
         )}
+        {times.length > 0 && (
+          <button
+            onClick={() => adoptTimes.mutate()}
+            disabled={adoptTimes.isPending}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent text-black text-xs font-semibold
+                       hover:opacity-90 transition-opacity disabled:opacity-50"
+          >
+            {adoptTimes.isPending ? <Loader2 size={13} className="animate-spin" /> : <Clock size={13} strokeWidth={2.5} />}
+            Nur die Zeiten übernehmen ({times.length})
+          </button>
+        )}
         <button
           onClick={() => review.mutate(!take.reviewedAt)}
           disabled={review.isPending}
           className={[
             'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50',
-            take.reviewedAt || take.songLyrics === 'none'
+            take.reviewedAt || take.songLyrics === 'none' || times.length > 0
               ? 'border border-edge text-foreground-muted hover:text-foreground'
               : 'bg-accent text-black hover:opacity-90',
           ].join(' ')}

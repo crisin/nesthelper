@@ -32,6 +32,17 @@ cd backend && npx prisma generate
 # Examples: add_song_audio_features, add_feature_request_kind, phase3_listening_context
 ```
 
+## Feedback from the deployed app (bugs, wishes, ideas)
+What users file in the app lives in the production DB (`FeatureRequest`). To work from it:
+```bash
+npm run feedback:pull                    # open entries → feedback/open.md + open.json (gitignored)
+npm run feedback:pull -- --status=all    # also: --kind=bug, --since=2026-12-01 (→ feedback/filtered.*)
+npm run feedback:status -- <id> DONE     # DRAFT | MUST_HAVE | WORKING_ON_IT | DONE | DECLINED (admin token)
+```
+- Needs `NH_API_URL` + `NH_API_TOKEN` in `.env.feedback.local` (see [.env.feedback.example](.env.feedback.example)); the token is a personal API token from the app's settings
+- Asked to "pull the feedback" / work on reported bugs: run the pull, read `feedback/open.md`, and set the status of what you start or finish
+- Backend side: `GET /integrations/feedback`, `PATCH /integrations/feedback/:id/status` in [backend/src/integrations/](backend/src/integrations/) (`ApiTokenGuard`)
+
 ## Environment
 - Backend: [backend/.env.example](backend/.env.example) → `DATABASE_URL`, `JWT_SECRET`, `SPOTIFY_CLIENT_ID/SECRET/REDIRECT_URI`, `REDIS_HOST/PORT`, `ADMIN_EMAIL`/`ADMIN_INITIAL_PASSWORD`; optional: `DEEPL_API_KEY` (translations), `YOUTUBE_API_KEY` (music video suggestions)
 - Frontend: [frontend/.env.example](frontend/.env.example) → `VITE_API_URL=http://localhost:3001`, `VITE_SPOTIFY_CLIENT_ID`
@@ -76,7 +87,7 @@ new-helper/
 │       ├── lyrics/                    ← legacy per-SavedLyric lyrics
 │       ├── line-annotations/          ← per-line annotations
 │       ├── lyrics-fetch/              ← BullMQ worker (LRCLib)
-│       ├── integrations/              ← API tokens + vizzy endpoints (song lookup, takes in)
+│       ├── integrations/              ← API tokens + vizzy endpoints (song lookup, takes in) + feedback export
 │       ├── lyrics-takes/              ← takes from vizzy: list, per song, delete
 │       ├── search/                    ← cross-entity search
 │       ├── search-history/            ← Spotify search history

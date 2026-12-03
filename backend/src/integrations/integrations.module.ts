@@ -40,5 +40,8 @@ import { VizzyTakesService } from './vizzy-takes.service';
     VizzyService,
     VizzyTakesService,
   ],
+  // For modules whose routes are called with a personal API token too
+  // (tikky-sync).
+  exports: [ApiTokenGuard, ApiTokensService],
 })
 export class IntegrationsModule {}

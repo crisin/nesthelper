@@ -60,6 +60,8 @@ services:
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       # Without this main.ts allows no CORS origin at all in production.
       FRONTEND_URL: ${FRONTEND_URL}
+      # Origins of the Tikky Takka web build that may call /tikky/v1.
+      TIKKY_ORIGINS: ${TIKKY_ORIGINS:-}
       PORT: 3001
       NODE_ENV: production
     ports:

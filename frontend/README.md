@@ -1,73 +1,55 @@
-# React + TypeScript + Vite
+# Lyrics Helper — Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 single-page app built with Vite 7, Tailwind CSS 4, Zustand, React Query 5 and React Router 7. The UI language is German.
 
-Currently, two official plugins are available:
+Project overview and full setup are in the [root README](../README.md). This file only lists what is specific to this folder.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Setup
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+cp .env.example .env
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+The dev server runs on the Vite default, http://localhost:5173. The backend only accepts browser requests from `localhost` / `127.0.0.1` on ports 5173 and 5174 in development (see `backend/src/main.ts`).
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Environment
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+| Variable | Meaning |
+|---|---|
+| `VITE_API_URL` | Base URL of the backend, default `http://localhost:3001`. Read in [src/services/api.ts](src/services/api.ts) and baked into the bundle at build time |
+| `VITE_SPOTIFY_CLIENT_ID` | Present in `.env.example`, not read anywhere in `src/` |
+
+## Scripts
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | Vite dev server |
+| `npm run build` | `tsc -b` + `vite build` |
+| `npm run preview` | Serves the production build locally |
+| `npm run lint` | ESLint |
+
+There is no test setup in this folder.
+
+## Structure
+
 ```
+src/
+├── App.tsx          router (all routes)
+├── main.tsx         React entry, QueryClient
+├── pages/           one file per route
+├── components/      shared UI
+├── hooks/           custom hooks
+├── stores/          Zustand stores (auth, settings)
+├── services/api.ts  Axios instance
+├── lib/             helpers (formatting, takes, query state)
+├── contexts/
+├── types/           shared TypeScript types
+└── index.css        Tailwind, design tokens, keyframes
+```
+
+## Further reading
+
+- Conventions, React Query key registry, component notes: [CLAUDE.md](CLAUDE.md)
+- Docker image (nginx): [dockerfile](dockerfile), [nginx.conf](nginx.conf); Railway config: [railway.json](railway.json)
